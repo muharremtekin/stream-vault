@@ -224,34 +224,85 @@ func TestAuth_ProtectedRoute_WrongIssuer_Returns401(t *testing.T) {
 
 func TestIsPublicRoute(t *testing.T) {
 	tests := []struct {
+		method string
 		path   string
 		public bool
 	}{
-		{"/api/auth/login", true},
-		{"/api/auth/register", true},
-		{"/api/auth/refresh", true},
-		{"/api/catalog/movies", true},
-		{"/api/catalog/genres", true},
-		{"/health", true},
-		{"/api/search/trending", true},
-		{"/api/search/trending/", true},
-		{"/api/plans", true},
-		{"/api/plans/", true},
-		{"/api/search", false},
-		{"/api/search/autocomplete", false},
-		{"/api/recommendations", false},
-		{"/api/subscriptions", false},
-		{"/api/users/me", false},
-		{"/api/profiles", false},
-		{"/api/watchlist", false},
-		{"/", false},
+		{http.MethodPost, "/api/auth/login", true},
+		{http.MethodPost, "/api/auth/register", true},
+		{http.MethodPost, "/api/auth/refresh", true},
+		{http.MethodGet, "/api/catalog/movies", true},
+		{http.MethodHead, "/api/catalog/movies", true},
+		{http.MethodGet, "/api/catalog/genres", true},
+		{http.MethodPost, "/api/catalog/movies", false},
+		{http.MethodPut, "/api/catalog/movies/1", false},
+		{http.MethodDelete, "/api/catalog/movies/1", false},
+		{http.MethodGet, "/health", true},
+		{http.MethodGet, "/metrics", true},
+		{http.MethodGet, "/ws/notifications", true},
+		{http.MethodGet, "/api/search/trending", true},
+		{http.MethodGet, "/api/search/trending/", true},
+		{http.MethodPost, "/api/search/trending", false},
+		{http.MethodGet, "/api/plans", true},
+		{http.MethodGet, "/api/plans/", true},
+		{http.MethodPost, "/api/plans", false},
+		{http.MethodPost, "/api/plans/", false},
+		{http.MethodGet, "/api/search", false},
+		{http.MethodGet, "/api/search/autocomplete", false},
+		{http.MethodGet, "/api/recommendations", false},
+		{http.MethodGet, "/api/subscriptions", false},
+		{http.MethodGet, "/api/users/me", false},
+		{http.MethodGet, "/api/profiles", false},
+		{http.MethodGet, "/api/watchlist", false},
+		{http.MethodGet, "/", false},
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.path, func(t *testing.T) {
-			got := isPublicRoute(tt.path)
+		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
+			got := isPublicRoute(tt.method, tt.path)
 			if got != tt.public {
-				t.Errorf("isPublicRoute(%q) = %v, want %v", tt.path, got, tt.public)
+				t.Errorf("isPublicRoute(%q, %q) = %v, want %v", tt.method, tt.path, got, tt.public)
+			}
+		})
+	}
+}
+
+func TestAuth_PostCatalogWithoutToken_Returns401(t *testing.T) {
+	handler := Auth(testSecret, testIssuer)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("next handler should not be called without token")
+	}))
+
+	req := httptest.NewRequest(http.MethodPost, "/api/catalog/movies", nil)
+	req.Header.Set("X-User-Role", "Admin")
+	rec := httptest.NewRecorder()
+
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("expected 401, got %d", rec.Code)
+	}
+}
+
+func TestAuth_PublicRouteWithForgedRoleHeader_StripsHeader(t *testing.T) {
+	for _, path := range []string{"/api/catalog/movies", "/api/auth/login", "/ws/notifications"} {
+		t.Run(path, func(t *testing.T) {
+			var got http.Header
+			handler := Auth(testSecret, testIssuer)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				got = r.Header.Clone()
+			}))
+
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			req.Header.Set("X-User-Id", "someone-else")
+			req.Header.Add("X-User-Role", "Admin")
+			req.Header.Add("X-User-Role", "Premium")
+
+			handler.ServeHTTP(httptest.NewRecorder(), req)
+
+			if got == nil {
+				t.Fatal("expected next handler to be called for public route")
+			}
+			if ids, roles := got.Values("X-User-Id"), got.Values("X-User-Role"); len(ids) != 0 || len(roles) != 0 {
+				t.Errorf("forged identity headers were forwarded: id=%q role=%q", ids, roles)
 			}
 		})
 	}
