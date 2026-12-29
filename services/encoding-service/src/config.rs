@@ -78,41 +78,8 @@ pub struct TelemetryConfig {
 
 pub fn load() -> anyhow::Result<Config> {
     let cfg = config::Config::builder()
-        // Defaults
-        .set_default("server.http_port", 5004)?
-        .set_default("server.grpc_port", 50052)?
-        .set_default("consul.address", "localhost:8500")?
-        .set_default("consul.service_name", "encoding-service")?
-        .set_default("consul.health_check_interval_secs", 10)?
-        .set_default("minio.endpoint", "localhost:9000")?
-        .set_default("minio.access_key", "")?
-        .set_default("minio.secret_key", "")?
-        .set_default("minio.use_ssl", false)?
-        .set_default("minio.raw_bucket", "streamvault-raw")?
-        .set_default("minio.encoded_bucket", "streamvault-encoded")?
-        .set_default("minio.thumbnails_bucket", "streamvault-thumbnails")?
-        .set_default("minio.region", "us-east-1")?
-        .set_default("rabbitmq.url", "amqp://localhost:5672/")?
-        .set_default("rabbitmq.jobs_queue", "encoding.jobs")?
-        .set_default("rabbitmq.exchange", "encoding")?
-        .set_default("rabbitmq.completed_routing_key", "job.completed")?
-        .set_default("rabbitmq.failed_routing_key", "job.failed")?
-        .set_default("rabbitmq.prefetch", 2)?
-        .set_default("rabbitmq.max_retries", 3)?
-        .set_default("rabbitmq.retry_delay_secs", 5)?
-        .set_default("redis.url", "redis://localhost:6379/1")?
-        .set_default("encoding.temp_dir", "/tmp/encoding")?
-        .set_default("encoding.ffmpeg_path", "/usr/bin/ffmpeg")?
-        .set_default("encoding.ffprobe_path", "/usr/bin/ffprobe")?
-        .set_default("encoding.max_concurrent_jobs", 2)?
-        .set_default("logging.level", "info")?
-        .set_default("logging.format", "json")?
-        .set_default("telemetry.enabled", true)?
-        .set_default("telemetry.endpoint", "http://localhost:4318")?
-        .set_default("telemetry.service_name", "encoding-service")?
-        .set_default("telemetry.insecure", true)?
         // File source
-        .add_source(config::File::with_name("config").required(false))
+        .add_source(config::File::with_name("config").required(true))
         // Environment variables: ENCODING_MINIO__ACCESS_KEY, ENCODING_RABBITMQ__URL, etc.
         // Use "__" (double underscore) as hierarchy separator so single underscores
         // in field names (access_key, secret_key, etc.) are preserved.
@@ -125,6 +92,23 @@ pub fn load() -> anyhow::Result<Config> {
         .build()?;
 
     let cfg: Config = cfg.try_deserialize()?;
+    validate(&cfg)?;
+    Ok(cfg)
+}
+
+fn validate(cfg: &Config) -> anyhow::Result<()> {
+    if cfg.minio.access_key.is_empty() {
+        anyhow::bail!("minio.access_key is required (set ENCODING_MINIO__ACCESS_KEY)");
+    }
+    if cfg.minio.secret_key.is_empty() {
+        anyhow::bail!("minio.secret_key is required (set ENCODING_MINIO__SECRET_KEY)");
+    }
+    if cfg.rabbitmq.url.is_empty() {
+        anyhow::bail!("rabbitmq.url is required (set ENCODING_RABBITMQ__URL)");
+    }
+    if cfg.redis.url.is_empty() {
+        anyhow::bail!("redis.url is required (set ENCODING_REDIS__URL)");
+    }
     if cfg.encoding.max_concurrent_jobs == 0 {
         anyhow::bail!("encoding.max_concurrent_jobs must be at least 1");
     }
@@ -134,5 +118,37 @@ pub fn load() -> anyhow::Result<Config> {
             u16::MAX
         );
     }
-    Ok(cfg)
+    Ok(())
+}
+
+/// The repository's `config.toml` with dummy secrets, independent of the environment.
+#[cfg(test)]
+pub(crate) fn test_config() -> Config {
+    let mut cfg: Config = config::Config::builder()
+        .add_source(config::File::from_str(
+            include_str!("../config.toml"),
+            config::FileFormat::Toml,
+        ))
+        .build()
+        .and_then(config::Config::try_deserialize)
+        .expect("config.toml must define every field");
+    cfg.minio.access_key = "test-access-key".to_string();
+    cfg.minio.secret_key = "test-secret-key".to_string();
+    cfg
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn load_with_empty_minio_secret_fails() {
+        let mut cfg = test_config();
+        assert!(validate(&cfg).is_ok());
+
+        cfg.minio.secret_key.clear();
+
+        let err = validate(&cfg).unwrap_err();
+        assert!(err.to_string().contains("minio.secret_key"));
+    }
 }
