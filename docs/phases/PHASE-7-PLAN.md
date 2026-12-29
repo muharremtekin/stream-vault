@@ -84,12 +84,12 @@ Kural: her ayarın tek sahibi var.
 
 Sıra: önce 1.1. Sonrakiler ayrı PR olarak gelebilir.
 
-**Durum (29 Aralık 2026):** 1.1 - 1.10'un kodu yazıldı. Go testleri, .NET birim testleri ve `docker compose config` kontrolleri geçti. On imaj derlendi, sistem Docker'da sıfırdan açıldı. Kalan tek kontrol aşağıda.
+**Durum (29 Aralık 2026):** 1.1 - 1.10'un kodu yazıldı. Go testleri, .NET birim testleri ve `docker compose config` kontrolleri geçti. On imaj derlendi, sistem Docker'da sıfırdan açıldı. Paketin bütün kontrolleri tamam.
 
 - [x] `docker compose --profile elasticsearch up -d --build`: bütün container'lar healthy, `scripts/test-e2e.sh` 37/37 geçti.
 - [x] Encoding (1.4, 1.7) derlemesi ve testleri: `docker build --target test -f services/encoding-service/Dockerfile .` 45 test geçti, 15'i `#[ignore]` (önceden de öyleydi).
 - [x] Mailpit'e e-posta düşüyor (1.8), `TRACING_ENABLED=true` ile Jaeger'da yedi servisin trace'i görünüyor (1.7).
-- [ ] `streaming-service` ve `encoding-service` trace'leri Jaeger'da görünüyor (1.7). İzleme denemesi bu ikisi kapalıyken yapıldı.
+- [x] `streaming-service` ve `encoding-service` trace'leri de Jaeger'da görünüyor (1.7).
 - [x] `scripts/run-local.sh` ile `recommendation-service` ve `user-service` host'ta `ready` dönüyor (1.9).
 
 Docker denemesinde çıkanlar:
@@ -98,9 +98,11 @@ Docker denemesinde çıkanlar:
 - [x] `services/subscription-service/src/SubscriptionService.Infrastructure/Persistence/Repositories/InvoiceRepository.cs:71`: `nextval` sorgusunda `AS "Value"` eksikti, her abonelik isteği 422 dönüyordu.
 - [ ] Bu sorguya gerçek Postgres kullanan bir test yaz; birim testleri ilişkisel olmayan sağlayıcıyla çalıştığı için hatayı görmedi (2.1 ile birlikte).
 - [ ] `services/encoding-service/config.toml:50` ve `src/config.rs:76`: `telemetry.insecure` okunuyor ama hiçbir yerde kullanılmıyor, sil.
-- [ ] `scripts/upload-test-video.sh:214,231`: S3 düz kullanıcı/şifre kabul etmiyor (400). `curl`'e `--aws-sigv4 "aws:amz:us-east-1:s3"` ekle.
-- [ ] `scripts/test-streaming.sh:61,63`: `login_as` çıktısına PASS/FAIL satırı karışıyor, token bozuluyor. Bu satırları stderr'e yaz. `:207` boş satırı variant sanıyor, `grep '\.m3u8'` kullan.
-- [ ] Yüklenen videonun katalog durumu `NotUploaded` kalıyor; 4.4'teki hata Docker'da da görüldü.
+- [x] `scripts/upload-test-video.sh`: S3 düz kullanıcı/şifre kabul etmiyordu (400), istekler artık imzalı. Eşleşme bulunmayınca script yarıda kesilmiyor. 20/20 geçti.
+- [x] `scripts/test-streaming.sh`: `login_as` token'ı bozuyor ve başarısız girişi saymıyordu; hazır film yanlış alanda (`status`) aranıyordu; variant ve segment adımları atlanıyordu. 23/23 geçti.
+- [ ] `scripts/test-search.sh:81`: aynı `login_as` hatası burada da var.
+- [x] Yüklenen videonun katalog durumu `NotUploaded` kalıyordu, 4.4'te düzeldi.
+- [ ] `docker-compose.yml` elasticsearch healthcheck'i cluster `red` iken de geçiyor. `search-service` bu yüzden açılışta bir kez çöküp yeniden başladı. `_cluster/health?wait_for_status=yellow&timeout=3s` kullan.
 
 ### 1.1 Compose dosyaları ve `.env.example`
 
@@ -978,10 +980,12 @@ func sample(t *testing.T, name string) []byte {
 
 **Karar:** Sonuç mesajları her durumdan `Ready` ve `Error`'a geçebilir. Ara durumları yayınlamak iki yeni producer ve queue'lar arası sıra sorunu getirir; gerekmiyor. Bilinen sınır: başarısız re-encode, eski dosyalar dursa da içeriği `Error` yapar ve `StreamingInfo`'yu siler (`:62`, `:138`).
 
+**Durum (29 Aralık 2026):** Düzeltildi ve Docker'da denendi: yüklenen video `Ready` oluyor, içeriği olmayan sonuç DLQ'ya düşüyor. Backfill script'i yazılmadı, çünkü bu makinede eski kayıt yok; eski veri taşınırsa gerekir.
+
 **Yapılacaklar**
-- [ ] `IsValidTransition`: `(_, Ready) => true`, `(_, Error) => true`. Redelivery ve re-encode böylece idempotent olur. Diğer geçişler kalır.
-- [ ] `EncodingResultConsumer.cs:115`: `HandleMessageAsync` `Task<bool>` döner (`:178` sonucu veya bilinmeyen status `false`). `false` ise `:94`'teki ack yerine `BasicNack(requeue: false)`; mesaj DLQ'ya gider. Mevcut `EncodingResultConsumerTests` derlenmeye devam eder.
-- [ ] `services/catalog-service/tests/CatalogService.UnitTests/Commands/UpdateVideoStatusHandlerTests.cs:109-130` ve `:222-226`: `NotUploaded/Uploading/Queued → Ready` artık geçerli beklenir.
+- [x] `IsValidTransition`: `(_, Ready) => true`, `(_, Error) => true`. Redelivery ve re-encode böylece idempotent olur. Diğer geçişler kalır.
+- [x] `EncodingResultConsumer.cs:115`: `HandleMessageAsync` `Task<bool>` döner (`:178` sonucu veya bilinmeyen status `false`). `false` ise `:94`'teki ack yerine `BasicNack(requeue: false)`; mesaj DLQ'ya gider. Mevcut `EncodingResultConsumerTests` derlenmeye devam eder.
+- [x] `services/catalog-service/tests/CatalogService.UnitTests/Commands/UpdateVideoStatusHandlerTests.cs:109-130` ve `:222-226`: `NotUploaded/Uploading/Queued → Ready` artık geçerli beklenir.
 - [ ] `scripts/backfill-video-status.sh` (yeni): Redis (db 0) `stream-info:*` değerlerini management API ile yalnız `encoding.results.catalog` queue'suna yayınlar. Reddedilen eski sonuçlar ack'lendiği için DLQ'da yoktur. Redis'ten silinmiş kayıtlar yeniden encode gerektirir. Script'i 5.5'ten önce çalıştır; o görev Redis verisini sıfırlar.
 
 **Test:** `Handle_NotUploadedToReady_SavesStreamingInfo`, `Handle_ReadyToReady_ReturnsTrue`, `HandleMessage_ContentNotFound_ReturnsFalse`.
