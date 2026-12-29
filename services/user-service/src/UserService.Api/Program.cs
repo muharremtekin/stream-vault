@@ -9,6 +9,7 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using UserService.Api.Filters;
 using UserService.Api.Middleware;
+using UserService.Application.Behaviors;
 using UserService.Application.Commands.RegisterUser;
 using UserService.Application.Mappings;
 using UserService.Infrastructure;
@@ -117,7 +118,10 @@ builder.Services.AddSwaggerGen(options =>
 
 // MediatR
 builder.Services.AddMediatR(cfg =>
-    cfg.RegisterServicesFromAssembly(typeof(RegisterUserCommand).Assembly));
+{
+    cfg.RegisterServicesFromAssembly(typeof(RegisterUserCommand).Assembly);
+    cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
+});
 
 // FluentValidation
 builder.Services.AddValidatorsFromAssembly(typeof(RegisterUserValidator).Assembly);

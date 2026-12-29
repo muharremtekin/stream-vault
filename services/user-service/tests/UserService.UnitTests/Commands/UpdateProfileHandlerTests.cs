@@ -18,7 +18,7 @@ public class UpdateProfileHandlerTests
         repository
             .Setup(r => r.GetByIdAsync(profile.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(profile);
-        var handler = new UpdateProfileHandler(repository.Object, new UpdateProfileValidator());
+        var handler = new UpdateProfileHandler(repository.Object);
         var command = new UpdateProfileCommand(Guid.NewGuid(), profile.Id, "Name", ProfileIcon.Cat, false);
 
         await Assert.ThrowsAsync<ProfileNotFoundException>(
