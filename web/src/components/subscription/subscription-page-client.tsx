@@ -1,13 +1,13 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 
 import { useSubscription } from '@/lib/hooks/use-subscription';
 import { useAuthStore } from '@/lib/stores/auth-store';
-import { extractErrorMessage } from '@/lib/utils/error';
+import { extractErrorMessage, getErrorStatus } from '@/lib/utils/error';
 import { PlanCards } from '@/components/subscription/plan-cards';
 import { PaymentForm } from '@/components/subscription/payment-form';
 import { ActiveSubscriptionView } from '@/components/subscription/active-subscription-view';
@@ -37,6 +37,8 @@ export function SubscriptionPageClient() {
   const [showChangePlan, setShowChangePlan] = useState(false);
   const [showCancel, setShowCancel] = useState(false);
   const [changePlanId, setChangePlanId] = useState<string | null>(null);
+  // Names the open form's payment, so that sending it again cannot charge twice
+  const idempotencyKey = useRef('');
 
   const hasSubscription = !!subscription && subscription.status !== 'Expired';
   const selectedPlan = plans.find((p) => p.id === selectedPlanId);
@@ -44,6 +46,7 @@ export function SubscriptionPageClient() {
 
   const handleSelectPlan = useCallback(
     (planId: string) => {
+      idempotencyKey.current = crypto.randomUUID();
       if (hasSubscription) {
         setChangePlanId(planId);
         setShowChangePlan(true);
@@ -55,34 +58,53 @@ export function SubscriptionPageClient() {
     [hasSubscription]
   );
 
+  const handlePaymentError = useCallback(
+    (error: unknown) => {
+      const status = getErrorStatus(error);
+      // Only 422 says that this key is used up and nothing was charged.
+      // After any other failure an earlier attempt may still have been charged.
+      if (status === 422) idempotencyKey.current = crypto.randomUUID();
+      toast.error(status === 409 ? tApi('subscriptionConflict') : extractErrorMessage(error));
+    },
+    [tApi]
+  );
+
   const handleSubscribe = useCallback(
     async (cardNumber: string) => {
       if (!selectedPlanId) return;
       try {
-        await subscribeMutate({ planId: selectedPlanId, cardNumber });
+        await subscribeMutate({
+          planId: selectedPlanId,
+          cardNumber,
+          idempotencyKey: idempotencyKey.current,
+        });
         toast.success(tApi('subscriptionCreated'));
         setShowPayment(false);
         setSelectedPlanId(null);
       } catch (error: unknown) {
-        toast.error(extractErrorMessage(error));
+        handlePaymentError(error);
       }
     },
-    [selectedPlanId, subscribeMutate, tApi]
+    [selectedPlanId, subscribeMutate, tApi, handlePaymentError]
   );
 
   const handleChangePlanConfirm = useCallback(
     async (cardNumber: string) => {
       if (!changePlanId) return;
       try {
-        await changePlanMutate({ newPlanId: changePlanId, cardNumber });
+        await changePlanMutate({
+          newPlanId: changePlanId,
+          cardNumber,
+          idempotencyKey: idempotencyKey.current,
+        });
         toast.success(tApi('planChanged'));
         setShowChangePlan(false);
         setChangePlanId(null);
       } catch (error: unknown) {
-        toast.error(extractErrorMessage(error));
+        handlePaymentError(error);
       }
     },
-    [changePlanId, changePlanMutate, tApi]
+    [changePlanId, changePlanMutate, tApi, handlePaymentError]
   );
 
   const handleCancel = useCallback(async () => {

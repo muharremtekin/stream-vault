@@ -16,12 +16,15 @@ export async function getPlans(): Promise<Plan[]> {
   return response.data;
 }
 
+/** `idempotencyKey` names the payment attempt: a repeated key is never charged twice. */
 export async function subscribe(
-  data: CreateSubscriptionRequest
+  data: CreateSubscriptionRequest,
+  idempotencyKey: string
 ): Promise<CreateSubscriptionResult> {
   const response = await apiClient.post<CreateSubscriptionResult>(
     '/api/subscriptions',
-    data
+    data,
+    { headers: { 'Idempotency-Key': idempotencyKey } }
   );
   return response.data;
 }
@@ -31,12 +34,15 @@ export async function getMySubscription(): Promise<Subscription> {
   return response.data;
 }
 
+/** See `subscribe` for `idempotencyKey`. */
 export async function changePlan(
-  data: ChangePlanRequest
+  data: ChangePlanRequest,
+  idempotencyKey: string
 ): Promise<ChangePlanResult> {
   const response = await apiClient.put<ChangePlanResult>(
     '/api/subscriptions/me/plan',
-    data
+    data,
+    { headers: { 'Idempotency-Key': idempotencyKey } }
   );
   return response.data;
 }

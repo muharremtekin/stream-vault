@@ -6,6 +6,7 @@ import { ArrowRight, CreditCard } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { formatCurrency } from '@/lib/utils/format';
+import { isValidCardNumber } from '@/lib/validations/subscription';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
@@ -38,7 +39,7 @@ export function ChangePlanModal({
   const isUpgrade = priceDiff > 0;
 
   const handleConfirm = () => {
-    if (!/^\d{16}$/.test(cardNumber)) {
+    if (!isValidCardNumber(cardNumber)) {
       setCardError(tPayment('cardNumberInvalid'));
       return;
     }
@@ -81,7 +82,7 @@ export function ChangePlanModal({
         <div>
           <p className="mb-2 text-sm text-muted-foreground">{t('enterCard')}</p>
           <Input
-            placeholder="1234567890123456"
+            placeholder={tPayment('cardNumberPlaceholder')}
             leftIcon={<CreditCard className="h-4 w-4" />}
             maxLength={16}
             value={cardNumber}
