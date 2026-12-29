@@ -17,14 +17,26 @@ interface UseHlsPlayerResult {
   hlsRef: React.RefObject<Hls | null>;
 }
 
+interface PlayerState {
+  url: string | null;
+  isReady: boolean;
+  error: string | null;
+}
+
+const INITIAL_STATE: PlayerState = { url: null, isReady: false, error: null };
+const HLS_MIME_TYPE = 'application/vnd.apple.mpegurl';
+
+function canPlayHls(): boolean {
+  return Hls.isSupported() || document.createElement('video').canPlayType(HLS_MIME_TYPE) !== '';
+}
+
 export function useHlsPlayer(
   videoRef: React.RefObject<HTMLVideoElement | null>,
   options: UseHlsPlayerOptions,
 ): UseHlsPlayerResult {
   const { manifestUrl, isEnabled } = options;
   const hlsRef = useRef<Hls | null>(null);
-  const [isReady, setIsReady] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [state, setState] = useState(INITIAL_STATE);
 
   useEffect(() => {
     if (!isEnabled || !manifestUrl) return;
@@ -32,18 +44,18 @@ export function useHlsPlayer(
     const video = videoRef.current;
     if (!video) return;
 
-    setIsReady(false);
-    setError(null);
+    const markReady = () => setState({ url: manifestUrl, isReady: true, error: null });
 
     // Safari: native HLS support — no hls.js needed
     if (!Hls.isSupported()) {
-      if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      if (video.canPlayType(HLS_MIME_TYPE)) {
         video.src = manifestUrl;
-        const onLoaded = () => setIsReady(true);
-        video.addEventListener('loadedmetadata', onLoaded);
-        return () => video.removeEventListener('loadedmetadata', onLoaded);
+        video.addEventListener('loadedmetadata', markReady);
+        return () => {
+          video.removeEventListener('loadedmetadata', markReady);
+          setState(INITIAL_STATE);
+        };
       }
-      setError('unsupported');
       return;
     }
 
@@ -62,9 +74,7 @@ export function useHlsPlayer(
     hls.loadSource(manifestUrl);
     hls.attachMedia(video);
 
-    hls.on(Hls.Events.MANIFEST_PARSED, () => {
-      setIsReady(true);
-    });
+    hls.on(Hls.Events.MANIFEST_PARSED, markReady);
 
     hls.on(Hls.Events.ERROR, (_event, data) => {
       if (!data.fatal) return;
@@ -74,7 +84,7 @@ export function useHlsPlayer(
       } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
         hls.recoverMediaError();
       } else {
-        setError('fatal');
+        setState({ url: manifestUrl, isReady: false, error: 'fatal' });
         hls.destroy();
         hlsRef.current = null;
       }
@@ -83,8 +93,16 @@ export function useHlsPlayer(
     return () => {
       hls.destroy();
       hlsRef.current = null;
+      setState(INITIAL_STATE);
     };
   }, [manifestUrl, isEnabled, videoRef]);
 
-  return { isReady, error, hlsRef };
+  const isCurrent = state.url === manifestUrl;
+  const isUnsupported = isEnabled && !!manifestUrl && !canPlayHls();
+
+  return {
+    isReady: isCurrent && state.isReady,
+    error: isUnsupported ? 'unsupported' : isCurrent ? state.error : null,
+    hlsRef,
+  };
 }
