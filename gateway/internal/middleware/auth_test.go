@@ -340,3 +340,22 @@ func TestExtractBearerToken(t *testing.T) {
 		})
 	}
 }
+
+func TestAuth_WithClientIPHeaders_StripsThem(t *testing.T) {
+	var got http.Header
+	handler := Auth(testSecret, testIssuer)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/catalog/movies", nil)
+	req.Header.Set("X-Forwarded-For", "1.2.3.4")
+	req.Header.Set("X-Real-IP", "1.2.3.4")
+
+	handler.ServeHTTP(httptest.NewRecorder(), req)
+
+	for _, name := range []string{"X-Forwarded-For", "X-Real-IP"} {
+		if value := got.Get(name); value != "" {
+			t.Errorf("expected %s to be removed, got %q", name, value)
+		}
+	}
+}

@@ -3,8 +3,11 @@ package middleware
 import (
 	"context"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -19,6 +22,10 @@ type RateLimiter struct {
 	client            *redis.Client
 	requestsPerSecond float64
 	burst             int
+
+	// Second, stricter bucket for the credential endpoints. Off while zero.
+	authRequestsPerSecond float64
+	authBurst             int
 }
 
 // tokenBucketScript is a Lua script executed atomically in Redis.
@@ -77,6 +84,13 @@ func NewRateLimiter(redisURL string, requestsPerSecond float64, burst int) (*Rat
 	}, nil
 }
 
+// SetAuthLimit adds a second bucket per client IP for the endpoints under
+// /api/auth/ that accept credentials, on top of the general limit.
+func (rl *RateLimiter) SetAuthLimit(requestsPerSecond float64, burst int) {
+	rl.authRequestsPerSecond = requestsPerSecond
+	rl.authBurst = burst
+}
+
 // Close shuts down the underlying Redis connection.
 func (rl *RateLimiter) Close() error {
 	return rl.client.Close()
@@ -88,34 +102,19 @@ func (rl *RateLimiter) Ping(ctx context.Context) error {
 }
 
 // Middleware returns an http middleware that enforces the token bucket rate
-// limit per client IP. When the limit is exceeded it responds with 429.
+// limits per client IP. When a limit is exceeded it responds with 429.
 func (rl *RateLimiter) Middleware() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			clientIP := extractClientIP(r)
-			key := fmt.Sprintf("ratelimit:%s", clientIP)
 
-			ctx := r.Context()
-			now := float64(time.Now().UnixMicro()) / 1e6
-
-			allowed, err := tokenBucketScript.Run(ctx, rl.client, []string{key},
-				rl.requestsPerSecond,
-				rl.burst,
-				now,
-			).Int()
-
-			if err != nil {
-				log.Error().Err(err).Str("client_ip", clientIP).Msg("rate limiter script error")
-				// Fail open: allow the request if Redis is unavailable.
-				next.ServeHTTP(w, r)
+			if !rl.allow(r.Context(), "ratelimit:"+clientIP, rl.requestsPerSecond, rl.burst) {
+				rejectRateLimited(w, clientIP, rl.requestsPerSecond)
 				return
 			}
-
-			if allowed == 0 {
-				metrics.GatewayRateLimitHitsTotal.Inc()
-				log.Warn().Str("client_ip", clientIP).Msg("rate limit exceeded")
-				w.Header().Set("Retry-After", "1")
-				WriteErrorResponse(w, http.StatusTooManyRequests, "rate limit exceeded, try again later")
+			if rl.authBurst > 0 && acceptsCredentials(r) &&
+				!rl.allow(r.Context(), "ratelimit:auth:"+clientIP, rl.authRequestsPerSecond, rl.authBurst) {
+				rejectRateLimited(w, clientIP, rl.authRequestsPerSecond)
 				return
 			}
 
@@ -124,35 +123,46 @@ func (rl *RateLimiter) Middleware() func(http.Handler) http.Handler {
 	}
 }
 
-// extractClientIP determines the client IP from X-Forwarded-For,
-// X-Real-IP, or the connection remote address.
+// allow takes one token from the bucket and reports whether there was one.
+func (rl *RateLimiter) allow(ctx context.Context, key string, requestsPerSecond float64, burst int) bool {
+	now := float64(time.Now().UnixMicro()) / 1e6
+
+	allowed, err := tokenBucketScript.Run(ctx, rl.client, []string{key}, requestsPerSecond, burst, now).Int()
+	if err != nil {
+		log.Error().Err(err).Str("key", key).Msg("rate limiter script error")
+		// Fail open: allow the request if Redis is unavailable.
+		return true
+	}
+	return allowed != 0
+}
+
+// rejectRateLimited answers 429 and tells the client when the next token is due.
+func rejectRateLimited(w http.ResponseWriter, clientIP string, requestsPerSecond float64) {
+	metrics.GatewayRateLimitHitsTotal.Inc()
+	log.Warn().Str("client_ip", clientIP).Msg("rate limit exceeded")
+	w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(1/requestsPerSecond))))
+	WriteErrorResponse(w, http.StatusTooManyRequests, "rate limit exceeded, try again later")
+}
+
+// acceptsCredentials reports whether the request can be used to guess a
+// password or a token. It covers the whole prefix instead of naming the
+// endpoints, because the user service also accepts other spellings of them
+// (/api/auth/Login). Logout is left out, so that it always works.
+func acceptsCredentials(r *http.Request) bool {
+	return r.Method == http.MethodPost &&
+		strings.HasPrefix(r.URL.Path, "/api/auth/") &&
+		r.URL.Path != "/api/auth/logout"
+}
+
+// extractClientIP returns the address of the connection. No trusted proxy
+// runs in front of the gateway, so X-Forwarded-For and X-Real-IP only carry
+// what the client wrote there.
 func extractClientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		// Take the first (left-most) IP which is the original client.
-		if idx := len(xff); idx > 0 {
-			parts := splitFirst(xff, ",")
-			return parts
-		}
-	}
-	if xri := r.Header.Get("X-Real-IP"); xri != "" {
-		return xri
-	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
 	}
 	return host
-}
-
-// splitFirst returns the trimmed string before the first occurrence of sep,
-// or the whole trimmed string if sep is not found.
-func splitFirst(s, sep string) string {
-	for i := 0; i < len(s); i++ {
-		if string(s[i]) == sep {
-			return s[:i]
-		}
-	}
-	return s
 }
 
 // NewNoOpRateLimiter returns a middleware that performs no rate limiting.

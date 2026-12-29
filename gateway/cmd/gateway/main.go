@@ -117,6 +117,7 @@ func main() {
 		log.Warn().Err(err).Msg("redis unavailable, rate limiting disabled")
 		rateLimitMiddleware = middleware.NewNoOpRateLimiter()
 	} else {
+		rl.SetAuthLimit(cfg.RateLimit.AuthRequestsPerSecond, cfg.RateLimit.AuthBurst)
 		rateLimiter = rl
 		defer rateLimiter.Close()
 		rateLimitMiddleware = rateLimiter.Middleware()

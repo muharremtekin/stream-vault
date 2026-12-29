@@ -40,6 +40,9 @@ func Auth(secret string, issuer string) func(http.Handler) http.Handler {
 			// client must never get through, not even on a public route.
 			r.Header.Del("X-User-Id")
 			r.Header.Del("X-User-Role")
+			// The proxy sets X-Forwarded-For again from the connection.
+			r.Header.Del("X-Forwarded-For")
+			r.Header.Del("X-Real-IP")
 
 			if isPublicRoute(r.Method, r.URL.Path) {
 				next.ServeHTTP(w, r)

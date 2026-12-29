@@ -10,6 +10,9 @@ jwt:
 ratelimit:
   requests_per_second: 100
   burst: 200
+  # login, register and refresh
+  auth_requests_per_second: 0.2
+  auth_burst: 10
   redis_url: "redis://localhost:6379/0"
 
 consul:

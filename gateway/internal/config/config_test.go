@@ -25,6 +25,8 @@ server:
 ratelimit:
   requests_per_second: 100
   burst: 200
+  auth_requests_per_second: 0.2
+  auth_burst: 10
   redis_url: redis://localhost:6379/0
 consul:
   health_check_interval: 10s
