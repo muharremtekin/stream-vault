@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -13,6 +14,7 @@ type Config struct {
 	Server     ServerConfig            `mapstructure:"server"`
 	JWT        JWTConfig               `mapstructure:"jwt"`
 	RateLimit  RateLimitConfig         `mapstructure:"ratelimit"`
+	CORS       CORSConfig              `mapstructure:"cors"`
 	Consul     ConsulConfig            `mapstructure:"consul"`
 	Services   map[string]ServiceEntry `mapstructure:"services"`
 	Logging    LoggingConfig           `mapstructure:"logging"`
@@ -49,6 +51,11 @@ type RateLimitConfig struct {
 	AuthRequestsPerSecond float64 `mapstructure:"auth_requests_per_second"`
 	AuthBurst             int     `mapstructure:"auth_burst"`
 	RedisURL              string  `mapstructure:"redis_url"`
+}
+
+// CORSConfig lists the browser origins that may call the gateway.
+type CORSConfig struct {
+	AllowedOrigins []string `mapstructure:"allowed_origins"`
 }
 
 // ConsulConfig holds Consul service discovery settings.
@@ -163,12 +170,30 @@ func validate(cfg *Config) error {
 	if cfg.RateLimit.RedisURL == "" {
 		return fmt.Errorf("ratelimit.redis_url must not be empty")
 	}
+	if err := validateOrigins(cfg.CORS.AllowedOrigins); err != nil {
+		return err
+	}
 	for name, service := range cfg.Services {
 		if service.URL == "" {
 			return fmt.Errorf("services.%s.url must not be empty", name)
 		}
 	}
 	return validateLimits(cfg)
+}
+
+// validateOrigins accepts only values that can equal a browser's Origin
+// header (scheme://host[:port]), which also rules out "*".
+func validateOrigins(origins []string) error {
+	if len(origins) == 0 {
+		return fmt.Errorf("cors.allowed_origins must not be empty")
+	}
+	for _, origin := range origins {
+		parsed, err := url.Parse(origin)
+		if err != nil || parsed.Host == "" || origin != parsed.Scheme+"://"+parsed.Host {
+			return fmt.Errorf("cors.allowed_origins: %q is not an origin such as http://localhost:3001", origin)
+		}
+	}
+	return nil
 }
 
 // validateLimits checks that timeouts and limits are positive.

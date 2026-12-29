@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -28,6 +29,8 @@ ratelimit:
   auth_requests_per_second: 0.2
   auth_burst: 10
   redis_url: redis://localhost:6379/0
+cors:
+  allowed_origins: ["http://localhost:3001"]
 consul:
   health_check_interval: 10s
 resilience:
@@ -145,5 +148,55 @@ func TestLoad_WithRepoConfigAndSecretEnv_Succeeds(t *testing.T) {
 	}
 	if cfg.OTel.Endpoint != "localhost:4317" {
 		t.Errorf("otel.endpoint = %q, want %q", cfg.OTel.Endpoint, "localhost:4317")
+	}
+}
+
+func TestLoad_WithOriginListFromEnvironment_SplitsOnComma(t *testing.T) {
+	t.Setenv("GATEWAY_JWT_SECRET", testSecret)
+	t.Setenv("GATEWAY_CORS_ALLOWED_ORIGINS", "http://localhost:3001,https://app.example.com")
+
+	cfg, err := Load(repoConfigPath)
+	if err != nil {
+		t.Fatalf("Load returned error: %v", err)
+	}
+
+	want := []string{"http://localhost:3001", "https://app.example.com"}
+	if !slices.Equal(cfg.CORS.AllowedOrigins, want) {
+		t.Errorf("cors.allowed_origins = %q, want %q", cfg.CORS.AllowedOrigins, want)
+	}
+}
+
+func TestLoad_WithWildcardOrigin_ReturnsError(t *testing.T) {
+	t.Setenv("GATEWAY_JWT_SECRET", testSecret)
+
+	// A path or a space would never equal the Origin header a browser sends.
+	for _, origins := range []string{"*", "http://localhost:3001,*", "http://localhost:3001/", "http://a, http://b", ","} {
+		t.Setenv("GATEWAY_CORS_ALLOWED_ORIGINS", origins)
+
+		_, err := Load(repoConfigPath)
+		if err == nil || !strings.Contains(err.Error(), "cors.allowed_origins") {
+			t.Errorf("origins %q: Load error = %v, want a cors.allowed_origins error", origins, err)
+		}
+	}
+}
+
+func TestLoad_WithoutOrigins_ReturnsError(t *testing.T) {
+	contents, err := os.ReadFile(repoConfigPath)
+	if err != nil {
+		t.Fatalf("read config: %v", err)
+	}
+	edited := strings.Replace(string(contents), `["http://localhost:3001"]`, "[]", 1)
+	if edited == string(contents) {
+		t.Fatal("config.yaml no longer holds the expected origin list")
+	}
+	configPath := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(configPath, []byte(edited), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	t.Setenv("GATEWAY_JWT_SECRET", testSecret)
+
+	_, err = Load(configPath)
+	if err == nil || !strings.Contains(err.Error(), "cors.allowed_origins") {
+		t.Fatalf("Load error = %v, want a cors.allowed_origins error", err)
 	}
 }

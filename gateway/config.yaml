@@ -15,6 +15,11 @@ ratelimit:
   auth_burst: 10
   redis_url: "redis://localhost:6379/0"
 
+cors:
+  # Origins of the web app. Override with a comma-separated list, no spaces:
+  # GATEWAY_CORS_ALLOWED_ORIGINS=http://a,http://b
+  allowed_origins: ["http://localhost:3001"]
+
 consul:
   address: "localhost:8500"
   health_check_interval: 10s

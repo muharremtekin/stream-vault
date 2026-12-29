@@ -131,7 +131,7 @@ func main() {
 		middleware.CorrelationID(),
 		metrics.Middleware(),
 		middleware.Logging(),
-		middleware.CORS(middleware.DefaultCORSOptions()),
+		middleware.CORS(middleware.DefaultCORSOptions(cfg.CORS.AllowedOrigins)),
 		rateLimitMiddleware,
 		middleware.Auth(cfg.JWT.Secret, cfg.JWT.Issuer),
 		middleware.StreamingAuth(),

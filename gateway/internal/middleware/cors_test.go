@@ -6,9 +6,11 @@ import (
 	"testing"
 )
 
+const testOrigin = "http://localhost:3001"
+
 func TestCORS_NoOriginHeader_PassesThrough(t *testing.T) {
 	called := false
-	handler := CORS(DefaultCORSOptions())(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := CORS(DefaultCORSOptions([]string{testOrigin}))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		called = true
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -26,20 +28,21 @@ func TestCORS_NoOriginHeader_PassesThrough(t *testing.T) {
 	}
 }
 
-func TestCORS_WildcardOrigin_SetsStarHeader(t *testing.T) {
-	handler := CORS(DefaultCORSOptions())(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func TestCORS_UnknownOrigin_OmitsAllowOriginHeader(t *testing.T) {
+	handler := CORS(DefaultCORSOptions([]string{testOrigin}))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
-	req := httptest.NewRequest(http.MethodGet, "/test", nil)
-	req.Header.Set("Origin", "http://example.com")
-	rec := httptest.NewRecorder()
+	for _, method := range []string{http.MethodGet, http.MethodOptions} {
+		req := httptest.NewRequest(method, "/test", nil)
+		req.Header.Set("Origin", "http://evil.com")
+		rec := httptest.NewRecorder()
 
-	handler.ServeHTTP(rec, req)
+		handler.ServeHTTP(rec, req)
 
-	acao := rec.Header().Get("Access-Control-Allow-Origin")
-	if acao != "*" {
-		t.Errorf("expected Access-Control-Allow-Origin '*', got %q", acao)
+		if acao := rec.Header().Get("Access-Control-Allow-Origin"); acao != "" {
+			t.Errorf("%s: expected no Access-Control-Allow-Origin, got %q", method, acao)
+		}
 	}
 }
 
@@ -98,12 +101,12 @@ func TestCORS_SpecificOriginDenied_NoHeaders(t *testing.T) {
 }
 
 func TestCORS_PreflightOptions_Returns204(t *testing.T) {
-	handler := CORS(DefaultCORSOptions())(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := CORS(DefaultCORSOptions([]string{testOrigin}))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("next handler should not be called for preflight")
 	}))
 
 	req := httptest.NewRequest(http.MethodOptions, "/test", nil)
-	req.Header.Set("Origin", "http://example.com")
+	req.Header.Set("Origin", testOrigin)
 	rec := httptest.NewRecorder()
 
 	handler.ServeHTTP(rec, req)
@@ -123,14 +126,14 @@ func TestCORS_PreflightOptions_Returns204(t *testing.T) {
 }
 
 func TestCORS_Credentials_EchosOriginNotStar(t *testing.T) {
-	opts := DefaultCORSOptions()
+	opts := DefaultCORSOptions([]string{testOrigin})
 	opts.AllowCredentials = true
 	handler := CORS(opts)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
 	req := httptest.NewRequest(http.MethodGet, "/test", nil)
-	req.Header.Set("Origin", "http://example.com")
+	req.Header.Set("Origin", testOrigin)
 	rec := httptest.NewRecorder()
 
 	handler.ServeHTTP(rec, req)
@@ -139,8 +142,8 @@ func TestCORS_Credentials_EchosOriginNotStar(t *testing.T) {
 	if acao == "*" {
 		t.Error("expected specific origin, not wildcard, when credentials are enabled")
 	}
-	if acao != "http://example.com" {
-		t.Errorf("expected origin 'http://example.com', got %q", acao)
+	if acao != testOrigin {
+		t.Errorf("expected origin %q, got %q", testOrigin, acao)
 	}
 	creds := rec.Header().Get("Access-Control-Allow-Credentials")
 	if creds != "true" {
@@ -149,12 +152,12 @@ func TestCORS_Credentials_EchosOriginNotStar(t *testing.T) {
 }
 
 func TestCORS_ExposedHeaders_Set(t *testing.T) {
-	handler := CORS(DefaultCORSOptions())(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := CORS(DefaultCORSOptions([]string{testOrigin}))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
 	req := httptest.NewRequest(http.MethodGet, "/test", nil)
-	req.Header.Set("Origin", "http://example.com")
+	req.Header.Set("Origin", testOrigin)
 	rec := httptest.NewRecorder()
 
 	handler.ServeHTTP(rec, req)
