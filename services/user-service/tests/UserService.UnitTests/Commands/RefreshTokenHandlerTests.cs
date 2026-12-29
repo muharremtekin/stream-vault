@@ -4,6 +4,7 @@ using UserService.Application.DTOs;
 using UserService.Application.Interfaces;
 using UserService.Domain.Entities;
 using UserService.Domain.Enums;
+using UserService.Domain.Exceptions;
 using Xunit;
 
 namespace UserService.UnitTests.Commands;
@@ -39,5 +40,26 @@ public class RefreshTokenHandlerTests
         Assert.Equal(17 * 60, result.ExpiresIn);
         Assert.Equal("access-token", result.AccessToken);
         Assert.Equal("new-refresh", result.RefreshToken);
+    }
+
+    [Fact]
+    public async Task Handle_WithInvalidToken_ThrowsInvalidCredentials()
+    {
+        var handler = new RefreshTokenHandler(new Mock<ITokenService>().Object, new Mock<IUserRepository>().Object);
+
+        await Assert.ThrowsAsync<InvalidCredentialsException>(
+            () => handler.Handle(new RefreshTokenCommand("unknown"), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Handle_WithMissingUser_ThrowsInvalidCredentials()
+    {
+        var tokenService = new Mock<ITokenService>();
+        tokenService.Setup(t => t.ConsumeRefreshTokenAsync("orphan", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Guid.NewGuid());
+        var handler = new RefreshTokenHandler(tokenService.Object, new Mock<IUserRepository>().Object);
+
+        await Assert.ThrowsAsync<InvalidCredentialsException>(
+            () => handler.Handle(new RefreshTokenCommand("orphan"), CancellationToken.None));
     }
 }

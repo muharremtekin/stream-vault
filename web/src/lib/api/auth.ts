@@ -36,6 +36,11 @@ export async function refreshToken(
   return response.data;
 }
 
+/** Revokes the refresh token on the server. */
+export async function logout(refreshToken: string): Promise<void> {
+  await apiClient.post('/api/auth/logout', { refreshToken });
+}
+
 export async function getProfiles(userId: string): Promise<Profile[]> {
   const response = await apiClient.get<Profile[]>(
     `/api/profile/user/${userId}`

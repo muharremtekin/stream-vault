@@ -75,7 +75,7 @@ public class JwtTokenService : ITokenService
         {
             Id = Guid.NewGuid(),
             UserId = user.Id,
-            Token = refreshTokenString,
+            Token = HashToken(refreshTokenString),
             ExpiresAt = DateTime.UtcNow.AddDays(_refreshTokenExpirationDays),
             CreatedAt = DateTime.UtcNow,
             IsRevoked = false
@@ -90,6 +90,7 @@ public class JwtTokenService : ITokenService
     public async Task<Guid?> ConsumeRefreshTokenAsync(string token, CancellationToken cancellationToken = default)
     {
         var now = DateTime.UtcNow;
+        var tokenHash = HashToken(token);
         var refreshToken = await _context.RefreshTokens
             .AsNoTracking()
             .Select(rt => new
@@ -101,7 +102,7 @@ public class JwtTokenService : ITokenService
                 rt.ExpiresAt
             })
             .FirstOrDefaultAsync(
-                rt => rt.Token == token && !rt.IsRevoked && rt.ExpiresAt > now,
+                rt => rt.Token == tokenHash && !rt.IsRevoked && rt.ExpiresAt > now,
                 cancellationToken);
 
         if (refreshToken is null)
@@ -134,4 +135,8 @@ public class JwtTokenService : ITokenService
         await _context.SaveChangesAsync(cancellationToken);
         return trackedToken.UserId;
     }
+
+    // Tokens are 64 random bytes, so an unsalted fast hash is enough and keeps lookup by index.
+    private static string HashToken(string token) =>
+        Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 }

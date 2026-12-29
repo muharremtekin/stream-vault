@@ -281,6 +281,16 @@ curl -s -X POST http://localhost:8081/api/auth/refresh \
   }'
 ```
 
+Log out (revokes the refresh token; always answers `204`, no access token needed):
+
+```bash
+curl -s -X POST http://localhost:8081/api/auth/logout \
+  -H "Content-Type: application/json" \
+  -d '{
+    "refreshToken": "eyJhbG..."
+  }'
+```
+
 ### 5. Create a Profile
 
 ```bash

@@ -8,6 +8,8 @@ namespace UserService.Application.Commands.LoginUser;
 
 public class LoginUserHandler : IRequestHandler<LoginUserCommand, AuthResponseDto>
 {
+    private const string InvalidCredentialsMessage = "Invalid email or password.";
+
     private readonly IUserRepository _userRepository;
     private readonly IPasswordHasher _passwordHasher;
     private readonly ITokenService _tokenService;
@@ -27,13 +29,13 @@ public class LoginUserHandler : IRequestHandler<LoginUserCommand, AuthResponseDt
         var user = await _userRepository.GetSummaryByEmailAsync(request.Email, cancellationToken);
         if (user is null)
         {
-            throw new UserNotFoundException($"Invalid email or password.");
+            throw new InvalidCredentialsException(InvalidCredentialsMessage);
         }
 
         var isValidPassword = _passwordHasher.Verify(request.Password, user.PasswordHash);
         if (!isValidPassword)
         {
-            throw new UserNotFoundException("Invalid email or password.");
+            throw new InvalidCredentialsException(InvalidCredentialsMessage);
         }
 
         var tokenUser = new User

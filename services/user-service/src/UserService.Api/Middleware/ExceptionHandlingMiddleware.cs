@@ -32,6 +32,7 @@ public class ExceptionHandlingMiddleware
     {
         var (statusCode, message) = exception switch
         {
+            InvalidCredentialsException => (HttpStatusCode.Unauthorized, exception.Message),
             UserNotFoundException => (HttpStatusCode.NotFound, exception.Message),
             ProfileNotFoundException => (HttpStatusCode.NotFound, exception.Message),
             DuplicateEmailException => (HttpStatusCode.Conflict, exception.Message),

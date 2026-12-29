@@ -2,7 +2,11 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
-import { login as loginApi, register as registerApi } from '@/lib/api/auth';
+import {
+  login as loginApi,
+  logout as logoutApi,
+  register as registerApi,
+} from '@/lib/api/auth';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import { extractErrorMessage } from '@/lib/utils/error';
 import type { LoginRequest, RegisterRequest, AuthResponse } from '@/lib/types/auth';
@@ -29,6 +33,11 @@ export function useAuth() {
   });
 
   const logout = () => {
+    const { refreshToken } = useAuthStore.getState();
+    if (refreshToken) {
+      // Not awaited: signing out must work at once, also when the API is down
+      logoutApi(refreshToken).catch(() => undefined);
+    }
     logoutStore();
     queryClient.clear();
   };

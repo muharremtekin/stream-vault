@@ -86,7 +86,7 @@ public class LoginUserHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WithNonExistentEmail_ShouldThrowUserNotFoundException()
+    public async Task Handle_WithNonExistentEmail_ShouldThrowInvalidCredentialsException()
     {
         // Arrange
         var command = new LoginUserCommand("nonexistent@example.com", "P@ssword123!");
@@ -96,12 +96,12 @@ public class LoginUserHandlerTests
             .ReturnsAsync((UserReadModel?)null);
 
         // Act & Assert
-        await Assert.ThrowsAsync<UserNotFoundException>(
+        await Assert.ThrowsAsync<InvalidCredentialsException>(
             () => _handler.Handle(command, CancellationToken.None));
     }
 
     [Fact]
-    public async Task Handle_WithInvalidPassword_ShouldThrowUserNotFoundException()
+    public async Task Handle_WithInvalidPassword_ShouldThrowInvalidCredentialsException()
     {
         // Arrange
         var user = new UserReadModel
@@ -123,7 +123,22 @@ public class LoginUserHandlerTests
             .Returns(false);
 
         // Act & Assert
-        await Assert.ThrowsAsync<UserNotFoundException>(
+        await Assert.ThrowsAsync<InvalidCredentialsException>(
             () => _handler.Handle(command, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Handle_WithUnknownEmailOrWrongPassword_ReportsSameMessage()
+    {
+        _userRepositoryMock
+            .Setup(r => r.GetSummaryByEmailAsync("known@example.com", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UserReadModel { Id = Guid.NewGuid(), PasswordHash = "hashed_password" });
+
+        var unknownEmail = await Assert.ThrowsAsync<InvalidCredentialsException>(
+            () => _handler.Handle(new LoginUserCommand("unknown@example.com", "P@ssword123!"), CancellationToken.None));
+        var wrongPassword = await Assert.ThrowsAsync<InvalidCredentialsException>(
+            () => _handler.Handle(new LoginUserCommand("known@example.com", "WrongPassword!"), CancellationToken.None));
+
+        Assert.Equal(unknownEmail.Message, wrongPassword.Message);
     }
 }

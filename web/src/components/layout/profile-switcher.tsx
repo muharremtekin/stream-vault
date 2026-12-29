@@ -8,14 +8,13 @@ import { User, ChevronDown, Shield } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { cn } from '@/lib/utils/cn';
-import { useAuthStore } from '@/lib/stores/auth-store';
+import { useAuth } from '@/lib/hooks/use-auth';
 import { SUBSCRIPTION_TIERS } from '@/lib/types/common';
 
 export function ProfileSwitcher() {
   const t = useTranslations('layout');
   const router = useRouter();
-  const user = useAuthStore((s) => s.user);
-  const logout = useAuthStore((s) => s.logout);
+  const { user, logout } = useAuth();
   const isAdmin = user?.role === SUBSCRIPTION_TIERS.Admin;
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);

@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using UserService.Application.Commands.LoginUser;
+using UserService.Application.Commands.LogoutUser;
 using UserService.Application.Commands.RefreshToken;
 using UserService.Application.Commands.RegisterUser;
 using UserService.Application.DTOs;
@@ -61,6 +62,22 @@ public class AuthController : ControllerBase
         var result = await _mediator.Send(command, cancellationToken);
         return Ok(result);
     }
+
+    /// <summary>
+    /// Revoke a refresh token. Needs no access token and succeeds for unknown tokens too.
+    /// </summary>
+    [HttpPost("logout")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> Logout(
+        [FromBody] LogoutRequest? request,
+        CancellationToken cancellationToken)
+    {
+        await _mediator.Send(new LogoutUserCommand(request?.RefreshToken), cancellationToken);
+        return NoContent();
+    }
 }
 
 public record RefreshTokenRequest(string RefreshToken);
+
+// Nullable so that model validation does not answer 400 to an empty token.
+public record LogoutRequest(string? RefreshToken);
