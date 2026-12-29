@@ -98,39 +98,16 @@ type ServiceResilienceConfig struct {
 	MaxConcurrent int           `mapstructure:"max_concurrent"`
 }
 
+// minJWTSecretBytes is the shortest accepted HMAC-SHA256 signing secret.
+const minJWTSecretBytes = 32
+
 // Load reads configuration from config.yaml and environment variables.
+// The file is required and is the only source of default values.
 // Environment variables are prefixed with GATEWAY_ and use underscores as
-// separators (e.g., GATEWAY_SERVER_PORT=8080).
+// separators (e.g., GATEWAY_SERVER_PORT=8080). Upstream URLs are overridden
+// with GATEWAY_<SERVICE>_URL (e.g., GATEWAY_USER_SERVICE_URL).
 func Load(configPath string) (*Config, error) {
 	v := viper.New()
-
-	// Set defaults.
-	v.SetDefault("server.port", 8080)
-	v.SetDefault("server.read_timeout", 15*time.Second)
-	v.SetDefault("server.write_timeout", 15*time.Second)
-	v.SetDefault("jwt.secret", "")
-	v.SetDefault("jwt.issuer", "streamvault")
-	v.SetDefault("ratelimit.requests_per_second", 100.0)
-	v.SetDefault("ratelimit.burst", 200)
-	v.SetDefault("ratelimit.redis_url", "redis://localhost:6379/0")
-	v.SetDefault("consul.address", "localhost:8500")
-	v.SetDefault("consul.health_check_interval", 10*time.Second)
-	v.SetDefault("logging.level", "info")
-	v.SetDefault("logging.format", "json")
-	v.SetDefault("otel.enabled", true)
-	v.SetDefault("otel.endpoint", "jaeger:4317")
-	v.SetDefault("otel.service_name", "gateway")
-	v.SetDefault("otel.insecure", true)
-	v.SetDefault("resilience.circuit_breaker.failure_threshold", 5)
-	v.SetDefault("resilience.circuit_breaker.success_threshold", 3)
-	v.SetDefault("resilience.circuit_breaker.timeout", 30*time.Second)
-	v.SetDefault("resilience.retry.max_retries", 3)
-	v.SetDefault("resilience.retry.initial_backoff", 100*time.Millisecond)
-	v.SetDefault("resilience.retry.max_backoff", 2*time.Second)
-	v.SetDefault("resilience.retry.multiplier", 2.0)
-	v.SetDefault("resilience.retry.jitter_fraction", 0.2)
-	v.SetDefault("resilience.default_timeout", 5*time.Second)
-	v.SetDefault("resilience.default_max_concurrent", 30)
 
 	// Read from config file.
 	if configPath != "" {
@@ -143,22 +120,15 @@ func Load(configPath string) (*Config, error) {
 	}
 
 	if err := v.ReadInConfig(); err != nil {
-		if _, ok := err.(viper.ConfigFileNotFoundError); !ok {
-			return nil, fmt.Errorf("reading config file: %w", err)
-		}
-		// Config file not found is acceptable; we rely on defaults and env vars.
+		return nil, fmt.Errorf("reading config file: %w", err)
 	}
 
 	// Read from environment variables.
 	v.SetEnvPrefix("GATEWAY")
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
-	serviceURLBindings := map[string]string{
-		"services.user-service.url":         "GATEWAY_USER_SERVICE_URL",
-		"services.catalog-service.url":      "GATEWAY_CATALOG_SERVICE_URL",
-		"services.subscription-service.url": "GATEWAY_SUBSCRIPTION_SERVICE_URL",
-	}
-	for key, environmentVariable := range serviceURLBindings {
-		if err := v.BindEnv(key, environmentVariable); err != nil {
+	for name := range v.GetStringMap("services") {
+		environmentVariable := "GATEWAY_" + strings.ToUpper(strings.ReplaceAll(name, "-", "_")) + "_URL"
+		if err := v.BindEnv("services."+name+".url", environmentVariable); err != nil {
 			return nil, fmt.Errorf("binding %s: %w", environmentVariable, err)
 		}
 	}
@@ -181,8 +151,57 @@ func validate(cfg *Config) error {
 	if cfg.Server.Port < 1 || cfg.Server.Port > 65535 {
 		return fmt.Errorf("server.port must be between 1 and 65535, got %d", cfg.Server.Port)
 	}
-	if cfg.JWT.Secret == "" {
-		return fmt.Errorf("jwt.secret must not be empty")
+	if len(cfg.JWT.Secret) < minJWTSecretBytes {
+		return fmt.Errorf("jwt.secret must be at least %d bytes, got %d", minJWTSecretBytes, len(cfg.JWT.Secret))
+	}
+	if cfg.JWT.Issuer == "" {
+		return fmt.Errorf("jwt.issuer must not be empty")
+	}
+	if cfg.RateLimit.RedisURL == "" {
+		return fmt.Errorf("ratelimit.redis_url must not be empty")
+	}
+	for name, service := range cfg.Services {
+		if service.URL == "" {
+			return fmt.Errorf("services.%s.url must not be empty", name)
+		}
+	}
+	return validateLimits(cfg)
+}
+
+// validateLimits checks that timeouts and limits are positive.
+func validateLimits(cfg *Config) error {
+	res := cfg.Resilience
+	positive := []struct {
+		key   string
+		value float64
+	}{
+		{"server.read_timeout", float64(cfg.Server.ReadTimeout)},
+		{"server.write_timeout", float64(cfg.Server.WriteTimeout)},
+		{"ratelimit.requests_per_second", cfg.RateLimit.RequestsPerSecond},
+		{"ratelimit.burst", float64(cfg.RateLimit.Burst)},
+		{"consul.health_check_interval", float64(cfg.Consul.HealthCheckInterval)},
+		{"resilience.circuit_breaker.failure_threshold", float64(res.CircuitBreaker.FailureThreshold)},
+		{"resilience.circuit_breaker.success_threshold", float64(res.CircuitBreaker.SuccessThreshold)},
+		{"resilience.circuit_breaker.timeout", float64(res.CircuitBreaker.Timeout)},
+		{"resilience.retry.initial_backoff", float64(res.Retry.InitialBackoff)},
+		{"resilience.retry.max_backoff", float64(res.Retry.MaxBackoff)},
+		{"resilience.retry.multiplier", res.Retry.Multiplier},
+		{"resilience.default_timeout", float64(res.DefaultTimeout)},
+		{"resilience.default_max_concurrent", float64(res.DefaultMaxConcurrent)},
+	}
+	for _, field := range positive {
+		if field.value <= 0 {
+			return fmt.Errorf("%s must be positive", field.key)
+		}
+	}
+	if res.Retry.MaxRetries < 0 {
+		return fmt.Errorf("resilience.retry.max_retries must not be negative")
+	}
+	// A per-service override of zero means "use the resilience default".
+	for name, service := range res.Services {
+		if service.Timeout < 0 || service.MaxConcurrent < 0 {
+			return fmt.Errorf("resilience.services.%s limits must not be negative", name)
+		}
 	}
 	return nil
 }
