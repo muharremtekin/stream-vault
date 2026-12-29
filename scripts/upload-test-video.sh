@@ -205,13 +205,16 @@ fi
 # ── Verify MinIO Outputs ──────────────────────────────────
 section "7.1 — MinIO Output Verification"
 
+# S3 rejects plain user:password, so curl has to sign the requests.
+S3_SIGNATURE="aws:amz:us-east-1:s3"
+
 check_minio_object() {
   local BUCKET=$1
   local KEY=$2
   local LABEL=$3
 
   HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
-    -u "${MINIO_ACCESS_KEY}:${MINIO_SECRET_KEY}" \
+    --aws-sigv4 "$S3_SIGNATURE" -u "${MINIO_ACCESS_KEY}:${MINIO_SECRET_KEY}" \
     "${MINIO_URL}/${BUCKET}/${KEY}" 2>/dev/null)
 
   if [ "$HTTP_CODE" = "200" ]; then
@@ -227,11 +230,13 @@ check_minio_prefix() {
   local PATTERN=$3
   local LABEL=$4
 
+  # The signature covers the query in alphabetical order; older curl does not sort it.
   LIST_RESP=$(curl -s \
-    -u "${MINIO_ACCESS_KEY}:${MINIO_SECRET_KEY}" \
-    "${MINIO_URL}/${BUCKET}?prefix=${PREFIX}&list-type=2" 2>/dev/null)
+    --aws-sigv4 "$S3_SIGNATURE" -u "${MINIO_ACCESS_KEY}:${MINIO_SECRET_KEY}" \
+    "${MINIO_URL}/${BUCKET}?list-type=2&prefix=${PREFIX}" 2>/dev/null)
 
-  MATCH_COUNT=$(echo "$LIST_RESP" | grep -o "$PATTERN" | wc -l)
+  # grep exits 1 when nothing matches; that must be reported below, not end the script.
+  MATCH_COUNT=$(echo "$LIST_RESP" | grep -o "$PATTERN" | wc -l) || true
 
   if [ "$MATCH_COUNT" -gt 0 ]; then
     pass "MinIO: ${LABEL} (${MATCH_COUNT} match(es))"
