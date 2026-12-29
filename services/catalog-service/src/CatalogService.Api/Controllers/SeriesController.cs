@@ -1,4 +1,5 @@
 using AutoMapper;
+using CatalogService.Api.Filters;
 using CatalogService.Application.Commands.AddEpisode;
 using CatalogService.Application.Commands.CreateSeries;
 using CatalogService.Application.DTOs;
@@ -84,6 +85,8 @@ public class SeriesController : ControllerBase
     /// Creates a new series (admin only).
     /// </summary>
     [HttpPost]
+    [AdminOnly]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(object), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> CreateSeries(
@@ -99,9 +102,11 @@ public class SeriesController : ControllerBase
     }
 
     /// <summary>
-    /// Adds an episode to a series season.
+    /// Adds an episode to a series season (admin only).
     /// </summary>
     [HttpPost("{seriesId}/seasons/{seasonNumber}/episodes")]
+    [AdminOnly]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
