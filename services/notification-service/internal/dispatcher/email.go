@@ -7,7 +7,7 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// EmailSender sends email notifications via SMTP (MailHog for development).
+// EmailSender sends email notifications via SMTP (Mailpit for development).
 type EmailSender struct {
 	host string
 	port int
@@ -15,11 +15,11 @@ type EmailSender struct {
 }
 
 // NewEmailSender creates a new EmailSender.
-func NewEmailSender(host string, port int) *EmailSender {
+func NewEmailSender(host string, port int, from string) *EmailSender {
 	return &EmailSender{
 		host: host,
 		port: port,
-		from: "noreply@streamvault.com",
+		from: from,
 	}
 }
 
