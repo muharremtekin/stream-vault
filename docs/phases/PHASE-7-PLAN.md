@@ -84,19 +84,23 @@ Kural: her ayarın tek sahibi var.
 
 Sıra: önce 1.1. Sonrakiler ayrı PR olarak gelebilir.
 
-**Durum (29 Aralık 2026):** 1.1 - 1.10'un kodu yazıldı. Go testleri, .NET birim testleri ve `docker compose config` kontrolleri geçti. On imaj derlendi ve sistem Docker'da sıfırdan açıldı; MinIO imajları artık indirilemediği için `streaming-service` ve `encoding-service` container olarak denenemedi.
+**Durum (29 Aralık 2026):** 1.1 - 1.10'un kodu yazıldı. Go testleri, .NET birim testleri ve `docker compose config` kontrolleri geçti. On imaj derlendi, sistem Docker'da sıfırdan açıldı. Kalan tek kontrol aşağıda.
 
-- [ ] `docker compose --profile elasticsearch up -d --build`: container'lar healthy, `scripts/test-e2e.sh` geçer. MinIO'suz sonuç: diğer servisler healthy, 34 kontrol geçti, 3'ü kaldı (izleme ilerlemesi, `streaming-service` kapalı).
+- [x] `docker compose --profile elasticsearch up -d --build`: bütün container'lar healthy, `scripts/test-e2e.sh` 37/37 geçti.
 - [x] Encoding (1.4, 1.7) derlemesi ve testleri: `docker build --target test -f services/encoding-service/Dockerfile .` 45 test geçti, 15'i `#[ignore]` (önceden de öyleydi).
 - [x] Mailpit'e e-posta düşüyor (1.8), `TRACING_ENABLED=true` ile Jaeger'da yedi servisin trace'i görünüyor (1.7).
+- [ ] `streaming-service` ve `encoding-service` trace'leri Jaeger'da görünüyor (1.7). İzleme denemesi bu ikisi kapalıyken yapıldı.
 - [x] `scripts/run-local.sh` ile `recommendation-service` ve `user-service` host'ta `ready` dönüyor (1.9).
 
 Docker denemesinde çıkanlar:
 
-- [ ] `docker-compose.yml:137,157`: `minio/minio` ve `minio/mc` Docker Hub'dan ve Quay'den silinmiş, sıfırdan kurulum bu yüzden açılmıyor. Yerine konacak imaj seçilecek.
+- [x] `docker-compose.yml`: `minio/minio` ve `minio/mc` Docker Hub'dan ve Quay'den silinmiş. Yerlerine `pgsty/silo` ve `pgsty/mc` (`RELEASE.2026-12-16T00-00-00Z`) kondu; ayarlar, `init-buckets.sh` ve healthcheck değişmedi. Yükleme, encode ve gateway üzerinden segment indirme denendi.
 - [x] `services/subscription-service/src/SubscriptionService.Infrastructure/Persistence/Repositories/InvoiceRepository.cs:71`: `nextval` sorgusunda `AS "Value"` eksikti, her abonelik isteği 422 dönüyordu.
 - [ ] Bu sorguya gerçek Postgres kullanan bir test yaz; birim testleri ilişkisel olmayan sağlayıcıyla çalıştığı için hatayı görmedi (2.1 ile birlikte).
 - [ ] `services/encoding-service/config.toml:50` ve `src/config.rs:76`: `telemetry.insecure` okunuyor ama hiçbir yerde kullanılmıyor, sil.
+- [ ] `scripts/upload-test-video.sh:214,231`: S3 düz kullanıcı/şifre kabul etmiyor (400). `curl`'e `--aws-sigv4 "aws:amz:us-east-1:s3"` ekle.
+- [ ] `scripts/test-streaming.sh:61,63`: `login_as` çıktısına PASS/FAIL satırı karışıyor, token bozuluyor. Bu satırları stderr'e yaz. `:207` boş satırı variant sanıyor, `grep '\.m3u8'` kullan.
+- [ ] Yüklenen videonun katalog durumu `NotUploaded` kalıyor; 4.4'teki hata Docker'da da görüldü.
 
 ### 1.1 Compose dosyaları ve `.env.example`
 
