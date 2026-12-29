@@ -66,7 +66,7 @@ public class ChangePlanSaga
             SubscriptionId = subscriptionId,
             OldPlanId = oldPlan.Id,
             NewPlanId = newPlanId,
-            CardNumber = cardNumber,
+            CardLastFour = CardNumberMask.LastFour(cardNumber),
             PriceDifference = priceDifference,
             IsUpgrade = isUpgrade
         };
@@ -95,7 +95,7 @@ public class ChangePlanSaga
                 prePaymentPhaseCommitted = true;
 
                 paymentResult = await _paymentGateway.ChargeAsync(
-                    sagaData.CardNumber,
+                    cardNumber,
                     sagaData.PriceDifference,
                     "TRY",
                     cancellationToken);
@@ -190,7 +190,7 @@ public class ChangePlanSaga
             Status = PaymentStatus.Failed,
             TransactionId = paymentResult.TransactionId,
             FailureReason = paymentResult.FailureReason,
-            CardLastFour = sagaData.CardNumber.Replace(" ", "").Replace("-", "")[^4..]
+            CardLastFour = sagaData.CardLastFour
         };
 
         await _paymentRepository.AddAsync(payment, cancellationToken);
@@ -231,7 +231,7 @@ public class ChangePlanSaga
                 Status = PaymentStatus.Succeeded,
                 TransactionId = paymentResult.TransactionId,
                 FailureReason = paymentResult.FailureReason,
-                CardLastFour = sagaData.CardNumber.Replace(" ", "").Replace("-", "")[^4..]
+                CardLastFour = sagaData.CardLastFour
             };
 
             await _paymentRepository.AddAsync(payment, cancellationToken);
@@ -248,7 +248,7 @@ public class ChangePlanSaga
                 Currency = "TRY",
                 Status = PaymentStatus.Succeeded,
                 TransactionId = $"credit_{Guid.NewGuid():N}",
-                CardLastFour = sagaData.CardNumber.Replace(" ", "").Replace("-", "")[^4..]
+                CardLastFour = sagaData.CardLastFour
             };
 
             await _paymentRepository.AddAsync(payment, cancellationToken);

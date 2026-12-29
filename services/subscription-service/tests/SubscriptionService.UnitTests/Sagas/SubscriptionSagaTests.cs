@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -221,5 +222,62 @@ public class SubscriptionSagaTests
             It.Is<SagaState>(s => s.Status == SagaStatus.Failed),
             It.IsAny<CancellationToken>()), Times.AtLeastOnce);
         _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Exactly(3));
+    }
+
+    [Theory]
+    [InlineData("success")]
+    [InlineData("declined")]
+    [InlineData("error")]
+    public async Task ExecuteAsync_AnyOutcome_DoesNotPersistCardNumber(string outcome)
+    {
+        if (outcome == "declined")
+        {
+            _payGateway.Setup(g => g.ChargeAsync(CardNumber, _standardPlan.PriceMonthly, "TRY", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new PaymentResult(false, null, "Insufficient funds"));
+        }
+        else if (outcome == "error")
+        {
+            _invoiceRepo.Setup(r => r.GenerateInvoiceNumberAsync(It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("DB error"));
+        }
+
+        // The saga instance is mutated in place, so snapshot state_data at each write.
+        var persisted = new List<string>();
+        _sagaRepo.Setup(r => r.AddAsync(It.IsAny<SagaState>(), It.IsAny<CancellationToken>()))
+            .Callback<SagaState, CancellationToken>((s, _) => persisted.Add(s.StateData));
+        _sagaRepo.Setup(r => r.UpdateAsync(It.IsAny<SagaState>(), It.IsAny<CancellationToken>()))
+            .Callback<SagaState, CancellationToken>((s, _) => persisted.Add(s.StateData));
+
+        try
+        {
+            await _saga.ExecuteAsync(_userId, _planId, CardNumber, CancellationToken.None);
+        }
+        catch (PaymentFailedException) { }
+
+        persisted.Should().NotBeEmpty();
+        persisted.Should().OnlyContain(data => !data.Contains(CardNumber) && data.Contains("\"CardLastFour\":\"4242\""));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_CardNumberShorterThanFour_DoesNotThrow()
+    {
+        _payGateway.Setup(g => g.ChargeAsync("12", _standardPlan.PriceMonthly, "TRY", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PaymentResult(true, "txn_short", null));
+
+        await _saga.ExecuteAsync(_userId, _planId, "12", CancellationToken.None);
+
+        _payRepo.Verify(r => r.AddAsync(
+            It.Is<Payment>(p => p.CardLastFour == "12"),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public void Deserialize_StateWithoutCardLastFour_DoesNotThrow()
+    {
+        // Shape of a row after the scrub migration removed CardNumber.
+        var data = JsonSerializer.Deserialize<CreateSubscriptionSagaData>(
+            $$"""{"UserId": "{{_userId}}", "PlanId": "{{_planId}}"}""");
+
+        data!.CardLastFour.Should().BeEmpty();
     }
 }

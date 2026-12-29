@@ -217,4 +217,53 @@ public class ChangePlanSagaTests
 
         await act.Should().ThrowAsync<PaymentFailedException>();
     }
+
+    [Theory]
+    [InlineData("upgrade")]
+    [InlineData("downgrade")]
+    [InlineData("declined")]
+    [InlineData("error")]
+    public async Task ExecuteAsync_AnyOutcome_DoesNotPersistCardNumber(string outcome)
+    {
+        var targetPlanId = _premiumPlanId;
+        if (outcome == "downgrade")
+        {
+            SetupDowngrade();
+            targetPlanId = _basicPlanId;
+        }
+        else
+        {
+            SetupUpgrade();
+        }
+
+        if (outcome == "declined")
+        {
+            _payGateway.Setup(g => g.ChargeAsync(CardNumber, It.IsAny<decimal>(), "TRY", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new PaymentResult(false, null, "Card declined"));
+        }
+        else if (outcome == "error")
+        {
+            _outboxRepo.Setup(r => r.AddAsync(It.IsAny<OutboxMessage>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("DB error"));
+        }
+
+        // The saga instance is mutated in place and the upgrade path saves without calling
+        // UpdateAsync first, so snapshot state_data at each save.
+        var persisted = new List<string>();
+        SagaState? tracked = null;
+        _sagaRepo.Setup(r => r.AddAsync(It.IsAny<SagaState>(), It.IsAny<CancellationToken>()))
+            .Callback<SagaState, CancellationToken>((s, _) => tracked = s);
+        _unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .Callback(() => persisted.Add(tracked!.StateData))
+            .ReturnsAsync(1);
+
+        try
+        {
+            await _saga.ExecuteAsync(_subscriptionId, targetPlanId, CardNumber, CancellationToken.None);
+        }
+        catch (PaymentFailedException) { }
+
+        persisted.Should().NotBeEmpty();
+        persisted.Should().OnlyContain(data => !data.Contains(CardNumber) && data.Contains("\"CardLastFour\":\"4242\""));
+    }
 }

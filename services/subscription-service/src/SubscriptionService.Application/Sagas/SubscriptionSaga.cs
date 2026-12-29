@@ -61,7 +61,7 @@ public class SubscriptionSaga
         {
             UserId = userId,
             PlanId = planId,
-            CardNumber = cardNumber
+            CardLastFour = CardNumberMask.LastFour(cardNumber)
         };
 
         var saga = new SagaState
@@ -81,7 +81,7 @@ public class SubscriptionSaga
             pendingPhaseCommitted = true;
 
             var paymentResult = await _paymentGateway.ChargeAsync(
-                sagaData.CardNumber,
+                cardNumber,
                 plan.PriceMonthly,
                 "TRY",
                 cancellationToken);
@@ -210,7 +210,7 @@ public class SubscriptionSaga
             Status = PaymentStatus.Failed,
             TransactionId = paymentResult.TransactionId,
             FailureReason = paymentResult.FailureReason,
-            CardLastFour = sagaData.CardNumber.Replace(" ", "").Replace("-", "")[^4..]
+            CardLastFour = sagaData.CardLastFour
         };
 
         await _paymentRepository.AddAsync(payment, cancellationToken);
@@ -259,7 +259,7 @@ public class SubscriptionSaga
             Status = PaymentStatus.Succeeded,
             TransactionId = paymentResult.TransactionId,
             FailureReason = paymentResult.FailureReason,
-            CardLastFour = sagaData.CardNumber.Replace(" ", "").Replace("-", "")[^4..]
+            CardLastFour = sagaData.CardLastFour
         };
         await _paymentRepository.AddAsync(payment, cancellationToken);
         sagaData.PaymentId = payment.Id;
