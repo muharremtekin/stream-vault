@@ -124,7 +124,7 @@ func main() {
 	}
 
 	// ---- Middleware Chain ----
-	// Order: recovery -> correlation -> logging -> cors -> ratelimit -> auth -> proxy
+	// Order: recovery -> correlation -> logging -> cors -> path check -> ratelimit -> auth -> proxy
 	// The outermost middleware executes first.
 	handler := applyMiddleware(topMux,
 		middleware.Recovery(),
@@ -132,6 +132,7 @@ func main() {
 		metrics.Middleware(),
 		middleware.Logging(),
 		middleware.CORS(middleware.DefaultCORSOptions(cfg.CORS.AllowedOrigins)),
+		middleware.RejectDotSegments(),
 		rateLimitMiddleware,
 		middleware.Auth(cfg.JWT.Secret, cfg.JWT.Issuer),
 		middleware.StreamingAuth(),
