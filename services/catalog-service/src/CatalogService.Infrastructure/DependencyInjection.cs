@@ -4,35 +4,36 @@ using CatalogService.Infrastructure.Messaging;
 using CatalogService.Infrastructure.Persistence;
 using CatalogService.Infrastructure.Persistence.Repositories;
 using CatalogService.Infrastructure.Seed;
-using Microsoft.Extensions.Configuration;
 using CatalogService.Infrastructure.Telemetry;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using CatalogService.Infrastructure.Options;
 using MongoDB.Driver;
 
 namespace CatalogService.Infrastructure;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services)
     {
         // BsonClassMap configuration (must run before any MongoDB operations)
         BsonMappingConfiguration.Configure();
 
         // MongoDB configuration
-        var connectionString = configuration.GetValue<string>("MongoDB:ConnectionString")
-                               ?? "mongodb://localhost:27017";
-        var databaseName = configuration.GetValue<string>("MongoDB:DatabaseName")
-                           ?? Persistence.MongoCollectionSettings.DatabaseName;
-
-        var clientSettings = MongoClientSettings.FromConnectionString(connectionString);
-        clientSettings.ClusterConfigurator = cb =>
-            cb.Subscribe(new MongoActivityEventSubscriber());
-        services.AddSingleton<IMongoClient>(_ => new MongoClient(clientSettings));
+        services.AddSingleton<IMongoClient>(sp =>
+        {
+            var options = sp.GetRequiredService<IOptions<MongoDbOptions>>().Value;
+            var clientSettings = MongoClientSettings.FromConnectionString(options.ConnectionString);
+            clientSettings.ClusterConfigurator = cb =>
+                cb.Subscribe(new MongoActivityEventSubscriber());
+            return new MongoClient(clientSettings);
+        });
 
         services.AddSingleton(sp =>
         {
             var client = sp.GetRequiredService<IMongoClient>();
-            return client.GetDatabase(databaseName);
+            var options = sp.GetRequiredService<IOptions<MongoDbOptions>>().Value;
+            return client.GetDatabase(options.DatabaseName);
         });
 
         services.AddSingleton<CatalogDbContext>();

@@ -2,9 +2,10 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using CatalogService.Application.Events;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using RabbitMQ.Client;
+using Microsoft.Extensions.Options;
+using CatalogService.Infrastructure.Options;
 
 namespace CatalogService.Infrastructure.Messaging;
 
@@ -18,11 +19,10 @@ public class RabbitMqPublisher : IEventPublisher, IAsyncDisposable
     private readonly SemaphoreSlim _lock = new(1, 1);
     private bool _exchangeDeclared;
 
-    public RabbitMqPublisher(IConfiguration configuration, ILogger<RabbitMqPublisher> logger)
+    public RabbitMqPublisher(IOptions<RabbitMqOptions> rabbitMqOptions, ILogger<RabbitMqPublisher> logger)
     {
         _logger = logger;
-        _connectionString = configuration["RabbitMQ:ConnectionString"]
-            ?? "amqp://guest:guest@localhost:5672/";
+        _connectionString = rabbitMqOptions.Value.ConnectionString;
         _exchange = "catalog.events";
     }
 

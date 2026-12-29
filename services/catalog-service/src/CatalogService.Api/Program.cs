@@ -13,6 +13,7 @@ using OpenTelemetry.Trace;
 using Serilog;
 using Serilog.Formatting.Compact;
 using CatalogService.Infrastructure.Discovery;
+using CatalogService.Infrastructure.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -33,9 +34,11 @@ builder.Host.UseSerilog((context, loggerConfig) =>
 });
 
 // OpenTelemetry
-var otelEndpoint = builder.Configuration["OpenTelemetry:Endpoint"];
-if (!string.IsNullOrEmpty(otelEndpoint))
+if (builder.Configuration.GetValue<bool>("OpenTelemetry:Enabled"))
 {
+    var otelEndpoint = builder.Configuration["OpenTelemetry:Endpoint"]
+        ?? throw new InvalidOperationException("OpenTelemetry:Endpoint is required when tracing is enabled.");
+
     builder.Services.AddOpenTelemetry()
         .WithTracing(tracing =>
         {
@@ -82,21 +85,33 @@ builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Services.AddFluentValidationAutoValidation();
 builder.Services.AddValidatorsFromAssemblyContaining<CreateMovieValidator>();
 
+// Typed configuration, validated at startup
+builder.Services.AddOptions<RabbitMqOptions>()
+    .BindConfiguration(RabbitMqOptions.SectionName)
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+builder.Services.AddOptions<MongoDbOptions>()
+    .BindConfiguration(MongoDbOptions.SectionName)
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
 // Infrastructure (MongoDB, Repositories)
-builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddInfrastructure();
 
 // Consul service discovery
 builder.Services.AddSingleton<IConsulClient, ConsulClient>(sp =>
     new ConsulClient(config =>
     {
-        var consulAddress = builder.Configuration.GetValue<string>("Consul:Address") ?? "http://localhost:8500";
+        var consulAddress = builder.Configuration.GetValue<string>("Consul:Address")
+            ?? throw new InvalidOperationException("Consul:Address is required.");
         config.Address = new Uri(consulAddress);
     }));
 
 // Health checks
 builder.Services.AddHealthChecks()
     .AddMongoDb(
-        builder.Configuration.GetValue<string>("MongoDB:ConnectionString") ?? "mongodb://localhost:27017",
+        builder.Configuration.GetValue<string>("MongoDB:ConnectionString")
+            ?? throw new InvalidOperationException("MongoDB:ConnectionString is required."),
         name: "mongodb",
         tags: new[] { "ready" });
 
@@ -151,8 +166,7 @@ if (builder.Configuration.GetSection("Consul").Exists())
 {
     var lifetime = app.Lifetime;
     var consulClient = app.Services.GetRequiredService<IConsulClient>();
-    var registrationSettings = ConsulRegistrationSettings.FromConfiguration(
-        builder.Configuration, "catalog-service", 5100);
+    var registrationSettings = ConsulRegistrationSettings.FromConfiguration(builder.Configuration);
     var serviceName = registrationSettings.Name;
     var serviceId = $"{serviceName}-{Guid.NewGuid():N}";
     var registration = new AgentServiceRegistration

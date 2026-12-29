@@ -2,9 +2,10 @@ using CatalogService.Application.Commands.UpdateVideoStatus;
 using CatalogService.Domain.Enums;
 using CatalogService.Infrastructure.Messaging;
 using MediatR;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using CatalogService.Infrastructure.Options;
 using Moq;
 using Xunit;
 
@@ -33,19 +34,17 @@ public class EncodingResultConsumerTests
         var scopeFactoryMock = new Mock<IServiceScopeFactory>();
         scopeFactoryMock.Setup(f => f.CreateScope()).Returns(scopeMock.Object);
 
-        // Setup configuration with a dummy connection string
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["RabbitMQ:ConnectionString"] = "amqp://guest:guest@localhost:5672/",
-                ["RabbitMQ:QueueName"] = "encoding.results.catalog"
-            })
-            .Build();
+        // Setup options with a dummy connection string
+        var options = Options.Create(new RabbitMqOptions
+        {
+            ConnectionString = "amqp://localhost:5672/%2f",
+            QueueName = "encoding.results.catalog"
+        });
 
         _consumer = new EncodingResultConsumer(
             scopeFactoryMock.Object,
             _loggerMock.Object,
-            config);
+            options);
     }
 
     [Fact]

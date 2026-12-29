@@ -15,6 +15,7 @@ using SubscriptionService.Application.Interfaces;
 using SubscriptionService.Infrastructure;
 using SubscriptionService.Infrastructure.Persistence;
 using SubscriptionService.Infrastructure.Discovery;
+using SubscriptionService.Infrastructure.Options;
 using SubscriptionService.Api.Health;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -36,9 +37,11 @@ builder.Host.UseSerilog((context, loggerConfig) =>
 });
 
 // OpenTelemetry
-var otelEndpoint = builder.Configuration["OpenTelemetry:Endpoint"];
-if (!string.IsNullOrEmpty(otelEndpoint))
+if (builder.Configuration.GetValue<bool>("OpenTelemetry:Enabled"))
 {
+    var otelEndpoint = builder.Configuration["OpenTelemetry:Endpoint"]
+        ?? throw new InvalidOperationException("OpenTelemetry:Endpoint is required when tracing is enabled.");
+
     builder.Services.AddOpenTelemetry()
         .WithTracing(tracing =>
         {
@@ -87,13 +90,20 @@ builder.Services.AddValidatorsFromAssembly(typeof(IPlanRepository).Assembly);
 // AutoMapper
 builder.Services.AddAutoMapper(typeof(IPlanRepository).Assembly);
 
+// Typed configuration, validated at startup
+builder.Services.AddOptions<RabbitMqOptions>()
+    .BindConfiguration(RabbitMqOptions.SectionName)
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
 // Infrastructure (EF Core, Repositories)
 builder.Services.AddInfrastructure(builder.Configuration);
 
 // Health checks
 builder.Services.AddHealthChecks()
     .AddNpgSql(
-        builder.Configuration.GetConnectionString("DefaultConnection")!,
+        builder.Configuration.GetConnectionString("DefaultConnection")
+            ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is required."),
         name: "postgresql",
         tags: new[] { "ready" })
 	.AddCheck<RabbitMqHealthCheck>(
@@ -101,10 +111,14 @@ builder.Services.AddHealthChecks()
 		tags: new[] { "ready" });
 
 // Background services
-builder.Services.Configure<OutboxProcessorOptions>(
-    builder.Configuration.GetSection(OutboxProcessorOptions.SectionName));
-builder.Services.Configure<SubscriptionRenewalOptions>(
-    builder.Configuration.GetSection(SubscriptionRenewalOptions.SectionName));
+builder.Services.AddOptions<OutboxProcessorOptions>()
+    .BindConfiguration(OutboxProcessorOptions.SectionName)
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+builder.Services.AddOptions<SubscriptionRenewalOptions>()
+    .BindConfiguration(SubscriptionRenewalOptions.SectionName)
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
 builder.Services.AddHostedService<OutboxProcessorService>();
 builder.Services.AddHostedService<SubscriptionRenewalService>();
 
@@ -113,8 +127,7 @@ builder.Services.AddSingleton<IConsulClient, ConsulClient>(_ =>
     new ConsulClient(config =>
     {
         var consulAddress = builder.Configuration.GetValue<string>("Consul:Address")
-            ?? builder.Configuration.GetValue<string>("Consul:Host")
-            ?? "http://localhost:8500";
+            ?? throw new InvalidOperationException("Consul:Address is required.");
         config.Address = new Uri(consulAddress);
     }));
 
@@ -180,8 +193,7 @@ if (builder.Configuration.GetSection("Consul").Exists())
     var lifetime = app.Lifetime;
     var consulClient = app.Services.GetRequiredService<IConsulClient>();
 
-    var registrationSettings = ConsulRegistrationSettings.FromConfiguration(
-        builder.Configuration, "subscription-service", 5007);
+    var registrationSettings = ConsulRegistrationSettings.FromConfiguration(builder.Configuration);
     var serviceName = registrationSettings.Name;
     var serviceId = $"{serviceName}-{Guid.NewGuid():N}";
     var registration = new AgentServiceRegistration

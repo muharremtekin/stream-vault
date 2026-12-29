@@ -4,12 +4,13 @@ using CatalogService.Application.Commands.UpdateVideoStatus;
 using CatalogService.Domain.Enums;
 using CatalogService.Domain.ValueObjects;
 using MediatR;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
+using Microsoft.Extensions.Options;
+using CatalogService.Infrastructure.Options;
 
 namespace CatalogService.Infrastructure.Messaging;
 
@@ -23,14 +24,12 @@ public class EncodingResultConsumer : BackgroundService
     public EncodingResultConsumer(
         IServiceScopeFactory scopeFactory,
         ILogger<EncodingResultConsumer> logger,
-        IConfiguration configuration)
+        IOptions<RabbitMqOptions> rabbitMqOptions)
     {
         _scopeFactory = scopeFactory;
         _logger = logger;
-        _connectionString = configuration.GetValue<string>("RabbitMQ:ConnectionString")
-            ?? throw new InvalidOperationException("RabbitMQ:ConnectionString configuration is required");
-        _queueName = configuration.GetValue<string>("RabbitMQ:QueueName")
-            ?? "encoding.results.catalog";
+        _connectionString = rabbitMqOptions.Value.ConnectionString;
+        _queueName = rabbitMqOptions.Value.QueueName;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

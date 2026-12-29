@@ -4,6 +4,7 @@ using Consul;
 using FluentValidation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using UserService.Api.Filters;
@@ -19,6 +20,7 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Prometheus;
 using UserService.Infrastructure.Persistence;
 using UserService.Infrastructure.Discovery;
+using UserService.Infrastructure.Options;
 using UserService.Api.Health;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -40,9 +42,11 @@ builder.Host.UseSerilog((context, loggerConfig) =>
 });
 
 // OpenTelemetry
-var otelEndpoint = builder.Configuration["OpenTelemetry:Endpoint"];
-if (!string.IsNullOrEmpty(otelEndpoint))
+if (builder.Configuration.GetValue<bool>("OpenTelemetry:Enabled"))
 {
+    var otelEndpoint = builder.Configuration["OpenTelemetry:Endpoint"]
+        ?? throw new InvalidOperationException("OpenTelemetry:Endpoint is required when tracing is enabled.");
+
     builder.Services.AddOpenTelemetry()
         .WithTracing(tracing =>
         {
@@ -121,40 +125,51 @@ builder.Services.AddValidatorsFromAssembly(typeof(RegisterUserValidator).Assembl
 // AutoMapper
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 
+// Typed configuration, validated at startup
+builder.Services.AddOptions<RabbitMqOptions>()
+    .BindConfiguration(RabbitMqOptions.SectionName)
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+builder.Services.AddOptions<JwtOptions>()
+    .BindConfiguration(JwtOptions.SectionName)
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
 // Infrastructure (EF Core, Repositories, Services)
 builder.Services.AddInfrastructure(builder.Configuration);
 
 // JWT Authentication
-var jwtSecret = builder.Configuration["Jwt:Secret"]
-    ?? throw new InvalidOperationException("JWT secret is not configured.");
-
 builder.Services.AddAuthentication(options =>
 {
     options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
     options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
 })
-.AddJwtBearer(options =>
-{
-    options.TokenValidationParameters = new TokenValidationParameters
+.AddJwtBearer();
+
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+    .Configure<IOptions<JwtOptions>>((bearer, jwt) =>
     {
-        ValidateIssuer = true,
-        ValidateAudience = true,
-        ValidateLifetime = true,
-        ValidateIssuerSigningKey = true,
-        ValidIssuer = builder.Configuration["Jwt:Issuer"],
-        ValidAudience = builder.Configuration["Jwt:Audience"],
-        IssuerSigningKey = new SymmetricSecurityKey(
-            Encoding.UTF8.GetBytes(jwtSecret)),
-        ClockSkew = TimeSpan.Zero
-    };
-});
+        bearer.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidateAudience = true,
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+            ValidIssuer = jwt.Value.Issuer,
+            ValidAudience = jwt.Value.Audience,
+            IssuerSigningKey = new SymmetricSecurityKey(
+                Encoding.UTF8.GetBytes(jwt.Value.Secret)),
+            ClockSkew = TimeSpan.Zero
+        };
+    });
 
 builder.Services.AddAuthorization();
 
 // Health checks
 builder.Services.AddHealthChecks()
     .AddNpgSql(
-        builder.Configuration.GetConnectionString("DefaultConnection")!,
+        builder.Configuration.GetConnectionString("DefaultConnection")
+            ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is required."),
         name: "postgresql",
         tags: new[] { "ready" })
 	.AddCheck<RabbitMqHealthCheck>(
@@ -166,8 +181,7 @@ builder.Services.AddSingleton<IConsulClient, ConsulClient>(_ =>
     new ConsulClient(config =>
     {
         var consulAddress = builder.Configuration.GetValue<string>("Consul:Address")
-            ?? builder.Configuration.GetValue<string>("Consul:Host")
-            ?? "http://localhost:8500";
+            ?? throw new InvalidOperationException("Consul:Address is required.");
         config.Address = new Uri(consulAddress);
     }));
 
@@ -236,8 +250,7 @@ if (builder.Configuration.GetSection("Consul").Exists())
     var lifetime = app.Lifetime;
     var consulClient = app.Services.GetRequiredService<IConsulClient>();
 
-    var registrationSettings = ConsulRegistrationSettings.FromConfiguration(
-        builder.Configuration, "user-service", 8080);
+    var registrationSettings = ConsulRegistrationSettings.FromConfiguration(builder.Configuration);
     var serviceName = registrationSettings.Name;
     var serviceId = $"{serviceName}-{Guid.NewGuid():N}";
     var registration = new AgentServiceRegistration

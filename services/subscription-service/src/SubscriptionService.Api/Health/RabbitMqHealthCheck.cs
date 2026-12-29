@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using RabbitMQ.Client;
+using Microsoft.Extensions.Options;
+using SubscriptionService.Infrastructure.Options;
 
 namespace SubscriptionService.Api.Health;
 
@@ -9,10 +11,9 @@ internal sealed class RabbitMqHealthCheck : IHealthCheck, IAsyncDisposable
     private readonly SemaphoreSlim _connectionLock = new(1, 1);
     private IConnection? _connection;
 
-    public RabbitMqHealthCheck(IConfiguration configuration)
+    public RabbitMqHealthCheck(IOptions<RabbitMqOptions> rabbitMqOptions)
     {
-        _connectionString = configuration["RabbitMQ:ConnectionString"]
-            ?? "amqp://guest:guest@localhost:5672/";
+        _connectionString = rabbitMqOptions.Value.ConnectionString;
     }
 
     public async Task<HealthCheckResult> CheckHealthAsync(
