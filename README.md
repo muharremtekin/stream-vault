@@ -79,7 +79,7 @@ A microservices-based streaming platform backend built with .NET 8, Go, Rust, an
 | Resilience | Circuit Breaker (gobreaker), Retry, Bulkhead, Graceful Degradation |
 | Architecture Pattern | Clean Architecture + CQRS (MediatR) |
 | Event Patterns | Outbox Pattern, Saga Pattern, Event-Driven Sync |
-| Containerization | Docker Compose (21 containers, 3 optional profiles) |
+| Containerization | Docker Compose (23 containers, 2 optional profiles) |
 
 ## Prerequisites
 
@@ -93,29 +93,63 @@ A microservices-based streaming platform backend built with .NET 8, Go, Rust, an
 git clone <repo-url>
 cd stream-vault
 
-# Create local configuration, then fill every required blank secret.
+# Create local configuration, then fill every required blank secret (see below).
 cp .env.example .env
 
-# Start core services (without Elasticsearch or Observability)
+# Start the stack
 docker compose up --build -d
-
-# Start with Search (Elasticsearch)
-docker compose --profile elasticsearch up --build -d
-
-# Start with Observability (Jaeger, Prometheus, Grafana, Loki, Promtail)
-docker compose --profile observability up --build -d
-
-# Start everything (all 21 containers)
-docker compose --profile elasticsearch --profile observability up --build -d
 
 # Verify services are running
 docker compose ps
 ```
 
-Once running, all services will be accessible:
+### Required Secrets
+
+Compose refuses to start while any of these is empty in `.env`:
+
+| Variable | Used by | Notes |
+|----------|---------|-------|
+| `POSTGRES_PASSWORD` | PostgreSQL, User, Subscription, Recommendation | Used inside URLs and connection strings: pick URL-safe characters |
+| `JWT_SECRET` | Gateway, User, Notification | At least 32 bytes |
+| `RABBITMQ_PASS` | RabbitMQ and every service that uses it | Used inside URLs: pick URL-safe characters |
+| `MINIO_ACCESS_KEY` | MinIO, Streaming, Encoding | |
+| `MINIO_SECRET_KEY` | MinIO, Streaming, Encoding | At least 8 characters |
+| `GRAFANA_ADMIN_PASSWORD` | Grafana | Required even when the `observability` profile is off |
+
+`POSTGRES_USER` and `RABBITMQ_USER` are optional and default to `streamvault`.
+
+### Profiles and Tracing
+
+`COMPOSE_PROFILES` in `.env` selects the optional parts. `.env.example` sets it to `elasticsearch`, which the Search Service needs; without that profile `/api/search` does not work.
+
+```bash
+# .env: search + observability, with traces sent to Jaeger
+COMPOSE_PROFILES=elasticsearch,observability
+TRACING_ENABLED=true
+```
+
+A `--profile` flag on the command line **replaces** `COMPOSE_PROFILES`, so name every profile you want:
+
+```bash
+# Everything, including observability (all 23 containers)
+docker compose --profile elasticsearch --profile observability up --build -d
+```
+
+Tracing is off by default. Turn on `TRACING_ENABLED` only together with the `observability` profile, otherwise the services cannot reach Jaeger.
+
+### Upgrading an Existing `.env`
+
+- Add `GRAFANA_ADMIN_PASSWORD` and `COMPOSE_PROFILES=elasticsearch`.
+- An existing `grafana_data` volume keeps the old admin password. Change it with `docker compose exec grafana grafana cli admin reset-admin-password <new-password>`, or delete the volume.
+- `CATALOG_DATABASE_NAME` is gone; the catalog database is `streamvault_catalog`. If you used another name, move that data.
+
+### Addresses
+
+Only the API Gateway (`8081`) and the web app (`3001`) are reachable from other machines. Every other port is published on `127.0.0.1` by `docker-compose.override.yml`.
 
 | Service | URL | Notes |
 |---------|-----|-------|
+| Web App | http://localhost:3001 | |
 | API Gateway | http://localhost:8081 | Main entry point |
 | User Service | http://localhost:5001 | |
 | Catalog Service | http://localhost:5002 | |
@@ -125,14 +159,48 @@ Once running, all services will be accessible:
 | Recommendation Service | http://localhost:5006 | |
 | Subscription Service | http://localhost:5007 | |
 | Notification Service | http://localhost:5008 | WebSocket: `ws://localhost:5008/ws/notifications` |
+| Mailpit | http://localhost:8025 | Catches every e-mail the stack sends (SMTP on `1025`) |
 | Consul UI | http://localhost:8500 | |
-| RabbitMQ Management | http://localhost:15672 | Credentials from `RABBITMQ_USER` / `RABBITMQ_PASS` |
-| MinIO Console | http://localhost:9001 | minioadmin / minioadmin |
+| RabbitMQ Management | http://localhost:15672 | `RABBITMQ_USER` / `RABBITMQ_PASS` from `.env` |
+| MinIO Console | http://localhost:9001 | `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` from `.env` |
 | Elasticsearch | http://localhost:9200 | `elasticsearch` profile |
-| Grafana | http://localhost:3000 | admin / streamvault (`observability` profile) |
+| Grafana | http://localhost:3000 | `admin` / `GRAFANA_ADMIN_PASSWORD` from `.env` (`observability` profile) |
 | Prometheus | http://localhost:9090 | `observability` profile |
 | Jaeger UI | http://localhost:16686 | `observability` profile |
 | Loki | http://localhost:3100 | `observability` profile |
+
+### Seed Accounts
+
+The User Service creates these accounts on startup, all with the password `SeedPass123@`. They are for local development only.
+
+| E-mail | Tier |
+|--------|------|
+| `admin@streamvault.com` | Admin |
+| `premium@streamvault.com` | Premium |
+| `standard@streamvault.com` | Standard |
+| `basic@streamvault.com` | Basic |
+| `free@streamvault.com` | Free |
+
+## Running a Service on the Host
+
+To work on one service without rebuilding its image, keep the rest of the stack in Docker and run that service from source:
+
+```bash
+docker compose stop search-service          # free the port
+./scripts/run-local.sh search-service       # Git Bash on Windows
+curl http://localhost:5005/health/ready
+```
+
+`run-local.sh` reads `.env`, exports the secrets and `localhost` connection URLs under the names the service expects, then runs `go run`, `dotnet run` or `cargo run`. Variables already set in your shell are not overwritten. `--print-env` shows what would be exported, with secrets masked, without starting anything.
+
+Service names: `gateway`, `user-service`, `catalog-service`, `subscription-service`, `streaming-service`, `search-service`, `recommendation-service`, `notification-service`, `encoding-service`.
+
+You need the toolchain of the service you run: Go 1.25 (Go services), the .NET 8 SDK (.NET services), or Rust with `protoc` and FFmpeg on `PATH` (Encoding Service).
+
+Limitations:
+
+- The gateway container keeps routing to container addresses. To send gateway traffic to a host service, run the gateway on the host too (`docker compose stop gateway`, then `./scripts/run-local.sh gateway`). It listens on `8081` and reaches the other services on `localhost`, User and Catalog on their Docker ports `5001` / `5002`. If you run one of those two on the host, set `GATEWAY_USER_SERVICE_URL=http://localhost:8080` or `GATEWAY_CATALOG_SERVICE_URL=http://localhost:5100`.
+- Consul cannot reach a host service for its health check, so it shows as critical there. Routing is not affected.
 
 ## API Documentation (Swagger)
 
@@ -286,7 +354,7 @@ curl -s http://localhost:8081/health
 # Login as admin first
 ADMIN_TOKEN=$(curl -s -X POST http://localhost:8081/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email": "admin@streamvault.io", "password": "Admin123!"}' | jq -r '.accessToken')
+  -d '{"email": "admin@streamvault.com", "password": "SeedPass123@"}' | jq -r '.accessToken')
 
 # Upload a video file for a catalog content item
 curl -s -X POST http://localhost:8081/api/stream/upload \
@@ -1152,6 +1220,8 @@ stream-vault/
 │   ├── prometheus/prometheus.yml              # Scrape configs for all 9 services
 │   └── promtail/promtail-config.yml           # Docker log collection + pipeline stages
 ├── scripts/                    # Utility scripts
+│   ├── run-local.sh            # Run one service on the host
+│   ├── lib-env.sh              # .env loading shared by the scripts
 │   ├── generate-proto.sh       # Proto code generation (Go + Rust)
 │   ├── upload-test-video.sh    # Upload test video + verify encoding
 │   ├── test-streaming.sh       # Streaming flow integration tests
@@ -1159,11 +1229,13 @@ stream-vault/
 │   ├── test-subscription.sh    # Subscription saga integration tests
 │   ├── seed-search-index.sh    # Bulk index catalog data into Elasticsearch
 │   └── generate-interactions.sh # Generate fake watch/rating data for recommendations
-├── docker-compose.yml          # Service definitions (21 containers)
-└── docker-compose.override.yml # Development port mappings
+├── docker-compose.yml          # Service definitions (23 containers)
+└── docker-compose.override.yml # Development settings + localhost port mappings
 ```
 
 ## Port Reference
+
+Host ports are bound to `127.0.0.1`, except the API Gateway (`8081`) and the web app (`3001`).
 
 ### Application Services (9)
 
@@ -1183,7 +1255,15 @@ stream-vault/
 | Subscription Service | .NET 8 | 5007 | 5007 | default |
 | Notification Service | Go | 5008 | 5008 | default |
 
-### Data Stores (6)
+### Frontend and Mail (2)
+
+| Service | Container Port | Host Port | Profile |
+|---------|---------------|-----------|---------|
+| Web App | 3001 | 3001 | default |
+| Mailpit (UI) | 8025 | 8025 | default |
+| Mailpit (SMTP) | 1025 | 1025 | default |
+
+### Data Stores (5)
 
 | Service | Container Port | Host Port | Profile |
 |---------|---------------|-----------|---------|
@@ -1214,7 +1294,7 @@ stream-vault/
 | Loki | 3100 | 3100 | observability |
 | Promtail | 9080 | 9080 | observability |
 
-**Total: 21 containers** (9 app + 6 data + 2 infra + 5 observability, excluding init containers). Resource limits: ~13.5 CPU cores, ~9.5 GB RAM when all profiles active.
+**Total: 23 containers** (9 app + 2 frontend and mail + 5 data + 2 infra + 5 observability, excluding init containers). Resource limits: ~11 CPU cores, ~10 GB RAM when all profiles active.
 
 ## Key Features
 
@@ -1250,7 +1330,7 @@ stream-vault/
 - **Proration on plan changes** (upgrade charges difference, downgrade credits)
 - **Outbox pattern** for reliable event publishing (Catalog + Subscription services)
 - **Event-driven data synchronization** across Search, Recommendation, and User services
-- **Real-time notifications** via WebSocket (in-app, mock email via SMTP, mock push)
+- **Real-time notifications** via WebSocket (in-app, email via SMTP, captured locally by Mailpit, mock push)
 - **Notification preferences** per user (enable/disable email, push, in-app channels)
 - **Notification history** with pagination, mark as read, auto-expire (90-day TTL)
 - **Distributed tracing** with OpenTelemetry + Jaeger (all 9 services, async trace propagation)
@@ -1266,13 +1346,20 @@ stream-vault/
 
 ## Runtime Configuration
 
-- `JWT_SECRET` is shared by the gateway, User Service, and Notification Service and must be at least 32 bytes. `JWT_EXPIRES_IN_MINUTES` controls both the JWT `exp` value and the `expiresIn` response field.
-- User, Catalog, and Subscription registration consistently use `ServiceRegistration:Name` and `ServiceRegistration:Port`; `Service:Host` supplies the advertised host. Compose derives ASP.NET listening, Consul registration, Gateway upstream, readiness-check, and container health-check ports from the matching `*_SERVICE_PORT` value.
-- `ENCODING_MAX_CONCURRENT_JOBS` must be between 1 and 65535. The consumer automatically raises RabbitMQ prefetch to at least this value, so increasing concurrency is not capped by the file default. `ENCODING_MAX_RETRIES` counts retries after the initial attempt, so `0` means one attempt and the default `3` means up to four total attempts. Before this correction, the default happened to make only three total attempts.
-- `CATALOG_DATABASE_NAME` defaults to the canonical `streamvault_catalog` name used by Mongo initialization and Catalog Service.
+Each setting has one owner:
+
+| Where | What it holds |
+|-------|---------------|
+| Service config file (`config.yaml`, `config.toml`, `appsettings.json`) | Environment-independent values with `localhost` hosts. Required: the Go and Rust services do not start without their file |
+| `docker-compose.yml` | Container addresses, passed as environment variables |
+| `docker-compose.override.yml` | Development only: `ASPNETCORE_ENVIRONMENT=Development`, debug logging, `127.0.0.1` ports |
+| `.env` | Secrets and personal preferences |
+
+- `JWT_SECRET` is shared by the gateway, User Service, and Notification Service. The token issuer is `streamvault`; token lifetimes are in the User Service `appsettings.json`.
+- `ENCODING_MAX_CONCURRENT_JOBS` must be between 1 and 65535. The consumer automatically raises RabbitMQ prefetch to at least this value, so increasing concurrency is not capped by the file default. Retries are set by `max_retries` in `services/encoding-service/config.toml` and count attempts after the first one, so `3` means up to four total attempts.
 - `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_WS_URL` are public browser configuration. Compose passes them as Docker build arguments because Next.js embeds them into client bundles at build time; rebuild the web image after changing either value, and never put a secret in a `NEXT_PUBLIC_*` value.
 
-Initialization scripts run only when their database volume is empty. Existing Mongo installations that contain the legacy `stream_vault_catalog` database can set `CATALOG_DATABASE_NAME=stream_vault_catalog` until data is migrated manually. Existing PostgreSQL installations keep their original bootstrap role: either keep `POSTGRES_USER` unchanged or have a DBA create/grant the replacement role and update application credentials. No volume deletion or automatic data migration is performed.
+Initialization scripts run only when their database volume is empty. Existing Mongo installations that contain the legacy `stream_vault_catalog` database have to migrate it to `streamvault_catalog` manually. Existing PostgreSQL installations keep their original bootstrap role: either keep `POSTGRES_USER` unchanged or have a DBA create/grant the replacement role and update application credentials. No volume deletion or automatic data migration is performed.
 
 ## RabbitMQ Topology
 
@@ -1577,14 +1664,15 @@ Cancellation does **not** use a saga since it is a simple atomic operation:
 The observability stack runs under the `observability` Docker Compose profile. Enable it with:
 
 ```bash
-docker compose --profile observability up -d
+# Keep the elasticsearch profile: --profile replaces COMPOSE_PROFILES
+TRACING_ENABLED=true docker compose --profile elasticsearch --profile observability up -d
 ```
 
 ### Distributed Tracing (Jaeger)
 
 **Access:** http://localhost:16686
 
-All 9 application services are instrumented with OpenTelemetry and export traces to Jaeger via OTLP (gRPC port 4317, HTTP port 4318).
+All 9 application services are instrumented with OpenTelemetry. With `TRACING_ENABLED=true` they export traces to Jaeger via OTLP (gRPC port 4317, HTTP port 4318).
 
 **Finding Traces:**
 
@@ -1673,7 +1761,7 @@ search_cache_hit_ratio
 
 ### Dashboards (Grafana)
 
-**Access:** http://localhost:3000 — Login: `admin` / `streamvault`
+**Access:** http://localhost:3000 — Login: `admin` / `GRAFANA_ADMIN_PASSWORD` from `.env`
 
 4 dashboards are auto-provisioned on startup. Datasources (Prometheus, Loki, Jaeger) are pre-configured.
 
@@ -2015,7 +2103,7 @@ k6 run --out experimental-prometheus-rw resilience/load-test/k6-scripts/load.js
 
 | Problem | Solution |
 |---------|----------|
-| Service not appearing in Consul | Check `CONSUL_ADDRESS` env var, verify `/health/ready` returns 200, check container logs |
+| Service not appearing in Consul | Check the service's Consul address (`*_CONSUL_ADDRESS`, `ENCODING_CONSUL__ADDRESS` or `Consul__Address` in `docker-compose.yml`), verify `/health/ready` returns 200, check container logs |
 | Service shows "critical" in Consul | Verify the service's health endpoint, check dependency connectivity |
 | All services unhealthy after restart | Wait for startup period (up to 30s), check infrastructure containers first (postgres, mongo, redis) |
 
@@ -2032,7 +2120,7 @@ k6 run --out experimental-prometheus-rw resilience/load-test/k6-scripts/load.js
 
 | Problem | Solution |
 |---------|----------|
-| No traces in Jaeger | Verify `OTEL_EXPORTER_OTLP_ENDPOINT` env var, check jaeger container is running, ensure observability profile is active |
+| No traces in Jaeger | Set `TRACING_ENABLED=true` and recreate the containers, check jaeger container is running, ensure observability profile is active |
 | No logs in Loki | Check Promtail container, verify docker socket mount (`/var/run/docker.sock`), check Promtail logs for errors |
 | Grafana dashboards empty | Verify Prometheus targets are UP (`http://localhost:9090/targets`), check that services expose `/metrics`, wait for scrape interval (15s) |
 | Grafana "No data" on Loki panels | Verify Loki datasource URL (`http://loki:3100`) in Grafana, check Loki ready status (`http://localhost:3100/ready`) |
@@ -2041,7 +2129,7 @@ k6 run --out experimental-prometheus-rw resilience/load-test/k6-scripts/load.js
 
 | Problem | Solution |
 |---------|----------|
-| MongoDB connection failed | Check `MONGODB_URI` env var, verify mongo container is healthy (`docker compose ps mongo`) |
+| MongoDB connection failed | Check `MongoDB__ConnectionString` (catalog) or `NOTIFICATION_MONGODB_URI` (notification), verify mongo container is healthy (`docker compose ps mongo`) |
 | PostgreSQL connection refused | Check if postgres container is ready, verify database exists (`streamvault_users`, `streamvault_subscriptions`, `streamvault_recommendations`) |
 | Redis connection timeout | Verify redis container is running, check port 6379 is not blocked |
 | Elasticsearch cluster red | Check ES container logs, verify sufficient memory (`ES_JAVA_OPTS=-Xms256m -Xmx256m`), check disk space |

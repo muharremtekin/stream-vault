@@ -4,14 +4,21 @@
 #
 # Prerequisites:
 #   - All services running via docker compose (with --profile elasticsearch for search)
+#   - RABBITMQ_PASS set in the environment or in .env
 
 set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/lib-env.sh
+source "$ROOT_DIR/scripts/lib-env.sh"
+load_env_file "${ENV_FILE:-$ROOT_DIR/.env}"
 
 API_URL="${API_URL:-http://localhost:8081}"
 CONSUL_URL="${CONSUL_URL:-http://localhost:8500}"
 RABBITMQ_URL="${RABBITMQ_URL:-http://localhost:15672}"
 RABBITMQ_USER="${RABBITMQ_USER:-streamvault}"
-RABBITMQ_PASS="${RABBITMQ_PASS:-${RABBITMQ_PASSWORD:-password}}"
+RABBITMQ_PASS="${RABBITMQ_PASS:?set RABBITMQ_PASS in the environment or in .env}"
+POSTGRES_USER="${POSTGRES_USER:-streamvault}"
 ES_URL="${ES_URL:-http://localhost:9200}"
 
 PASS=0
@@ -110,7 +117,7 @@ fi
 section "8.5 — PostgreSQL Databases"
 
 for DB in streamvault_subscriptions streamvault_recommendations; do
-  if docker compose exec -T postgres psql -U streamvault -d "$DB" -c "SELECT 1" &>/dev/null; then
+  if docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$DB" -c "SELECT 1" &>/dev/null; then
     pass "PostgreSQL database '${DB}' accessible"
   else
     fail "PostgreSQL database '${DB}' not accessible"

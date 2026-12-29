@@ -2,11 +2,26 @@
 # StreamVault - Fake Interaction Data Generator
 # Generates random watch/rating interactions for testing the recommendation engine.
 # Requires: running catalog service, user service, and PostgreSQL.
+# With a local psql, set POSTGRES_PASSWORD (environment or .env) or POSTGRES_URL.
 
 set -e
 
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/lib-env.sh
+source "$ROOT_DIR/scripts/lib-env.sh"
+load_env_file "${ENV_FILE:-$ROOT_DIR/.env}"
+
 API_URL="${API_URL:-http://localhost:8081}"
-POSTGRES_URL="${POSTGRES_URL:-postgres://streamvault:password@localhost:5432/streamvault_recommendations}"
+POSTGRES_USER="${POSTGRES_USER:-streamvault}"
+if [ -z "${POSTGRES_URL:-}" ] && [ -n "${POSTGRES_PASSWORD:-}" ]; then
+  POSTGRES_URL="postgres://$(url_encode "$POSTGRES_USER"):$(url_encode "$POSTGRES_PASSWORD")@localhost:5432/streamvault_recommendations"
+fi
+
+# Without psql the script goes through docker, which needs no password.
+if command -v psql &>/dev/null && [ -z "${POSTGRES_URL:-}" ]; then
+  echo "ERROR: set POSTGRES_PASSWORD in the environment or in .env (or set POSTGRES_URL)." >&2
+  exit 1
+fi
 
 echo "=== StreamVault Interaction Generator ==="
 echo ""
@@ -248,12 +263,12 @@ echo "   Inserting $TOTAL interactions..."
 if command -v psql &>/dev/null; then
   echo "$SQL" | psql "$POSTGRES_URL" -q 2>/dev/null
 elif docker compose ps postgres --status running -q &>/dev/null 2>&1; then
-  echo "$SQL" | docker compose exec -T postgres psql -U streamvault -d streamvault_recommendations -q 2>/dev/null
+  echo "$SQL" | docker compose exec -T postgres psql -U "$POSTGRES_USER" -d streamvault_recommendations -q 2>/dev/null
 else
   echo "   Trying docker exec..."
   CONTAINER=$(docker ps --filter "name=postgres" --format '{{.Names}}' | head -1)
   if [ -n "$CONTAINER" ]; then
-    echo "$SQL" | docker exec -i "$CONTAINER" psql -U streamvault -d streamvault_recommendations -q 2>/dev/null
+    echo "$SQL" | docker exec -i "$CONTAINER" psql -U "$POSTGRES_USER" -d streamvault_recommendations -q 2>/dev/null
   else
     echo "ERROR: Cannot connect to PostgreSQL. Install psql or run via Docker."
     exit 1
@@ -310,11 +325,11 @@ if [ -n "$CF_SQL" ]; then
   if command -v psql &>/dev/null; then
     echo "$CF_SQL" | psql "$POSTGRES_URL" -q 2>/dev/null
   elif docker compose ps postgres --status running -q &>/dev/null 2>&1; then
-    echo "$CF_SQL" | docker compose exec -T postgres psql -U streamvault -d streamvault_recommendations -q 2>/dev/null
+    echo "$CF_SQL" | docker compose exec -T postgres psql -U "$POSTGRES_USER" -d streamvault_recommendations -q 2>/dev/null
   else
     CONTAINER=$(docker ps --filter "name=postgres" --format '{{.Names}}' | head -1)
     if [ -n "$CONTAINER" ]; then
-      echo "$CF_SQL" | docker exec -i "$CONTAINER" psql -U streamvault -d streamvault_recommendations -q 2>/dev/null
+      echo "$CF_SQL" | docker exec -i "$CONTAINER" psql -U "$POSTGRES_USER" -d streamvault_recommendations -q 2>/dev/null
     fi
   fi
   echo "   Content features seeded for ${#ALL_IDS[@]} items."
