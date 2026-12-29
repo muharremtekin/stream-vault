@@ -115,6 +115,7 @@ Compose refuses to start while any of these is empty in `.env`:
 | `MINIO_ACCESS_KEY` | MinIO, Streaming, Encoding | |
 | `MINIO_SECRET_KEY` | MinIO, Streaming, Encoding | At least 8 characters |
 | `GRAFANA_ADMIN_PASSWORD` | Grafana | Required even when the `observability` profile is off |
+| `SEED_DEMO_PASSWORD` | User Service seed accounts, test scripts | At least 8 characters with an uppercase letter, a lowercase letter and a digit; no `$`, `"` or `\`. Required by `docker-compose.override.yml` |
 
 `POSTGRES_USER` and `RABBITMQ_USER` are optional and default to `streamvault`.
 
@@ -139,7 +140,7 @@ Tracing is off by default. Turn on `TRACING_ENABLED` only together with the `obs
 
 ### Upgrading an Existing `.env`
 
-- Add `GRAFANA_ADMIN_PASSWORD` and `COMPOSE_PROFILES=elasticsearch`.
+- Add `GRAFANA_ADMIN_PASSWORD`, `SEED_DEMO_PASSWORD` and `COMPOSE_PROFILES=elasticsearch`.
 - An existing `grafana_data` volume keeps the old admin password. Change it with `docker compose exec grafana grafana cli admin reset-admin-password <new-password>`, or delete the volume.
 - `CATALOG_DATABASE_NAME` is gone; the catalog database is `streamvault_catalog`. If you used another name, move that data.
 
@@ -171,7 +172,9 @@ Only the API Gateway (`8081`) and the web app (`3001`) are reachable from other 
 
 ### Seed Accounts
 
-The User Service creates these accounts on startup, all with the password `SeedPass123@`. They are for local development only.
+With `Seed:DemoUsers` enabled, the User Service creates these accounts on startup, all with the password in `SEED_DEMO_PASSWORD`. `docker-compose.override.yml` and `run-local.sh` enable it for local development; it is off by default, so a setup without the override has no seed accounts. The scripts that sign in with these accounts read `SEED_DEMO_PASSWORD` from the environment or `.env`.
+
+Accounts already in the database keep their old password. To change it, delete the seed users and restart the User Service.
 
 | E-mail | Tier |
 |--------|------|
@@ -191,7 +194,7 @@ docker compose stop search-service          # free the port
 curl http://localhost:5005/health/ready
 ```
 
-`run-local.sh` reads `.env`, exports the secrets and `localhost` connection URLs under the names the service expects, then runs `go run`, `dotnet run` or `cargo run`. Variables already set in your shell are not overwritten. `--print-env` shows what would be exported, with secrets masked, without starting anything.
+`run-local.sh` reads `.env`, exports the secrets and `localhost` connection URLs under the names the service expects, then runs `go run`, `dotnet run` or `cargo run`. Variables already set in your shell are not overwritten. `--print-env` shows what would be exported, with secrets masked, without starting anything. For `user-service` it also sets `Seed__DemoUsers=true` and takes `Seed__DemoPassword` from `SEED_DEMO_PASSWORD`.
 
 Service names: `gateway`, `user-service`, `catalog-service`, `subscription-service`, `streaming-service`, `search-service`, `recommendation-service`, `notification-service`, `encoding-service`.
 
@@ -351,10 +354,10 @@ curl -s http://localhost:8081/health
 ### 13. Upload Video (Admin)
 
 ```bash
-# Login as admin first
+# Login as admin first (export SEED_DEMO_PASSWORD with the value from .env)
 ADMIN_TOKEN=$(curl -s -X POST http://localhost:8081/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email": "admin@streamvault.com", "password": "SeedPass123@"}' | jq -r '.accessToken')
+  -d "{\"email\": \"admin@streamvault.com\", \"password\": \"$SEED_DEMO_PASSWORD\"}" | jq -r '.accessToken')
 
 # Upload a video file for a catalog content item
 curl -s -X POST http://localhost:8081/api/stream/upload \

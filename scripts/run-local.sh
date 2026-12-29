@@ -162,6 +162,9 @@ case $SERVICE in
   user-service)
     set_secret Jwt__Secret JWT_SECRET
     set_connection_string streamvault_users
+    # Same as docker-compose.override.yml: seed the demo accounts.
+    set_env Seed__DemoUsers true
+    set_secret Seed__DemoPassword SEED_DEMO_PASSWORD
     set_dotnet 8080
     run_dotnet services/user-service UserService
     ;;

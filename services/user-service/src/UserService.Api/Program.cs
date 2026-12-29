@@ -134,6 +134,10 @@ builder.Services.AddOptions<JwtOptions>()
     .BindConfiguration(JwtOptions.SectionName)
     .ValidateDataAnnotations()
     .ValidateOnStart();
+builder.Services.AddOptions<SeedOptions>()
+    .BindConfiguration(SeedOptions.SectionName)
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
 
 // Infrastructure (EF Core, Repositories, Services)
 builder.Services.AddInfrastructure(builder.Configuration);

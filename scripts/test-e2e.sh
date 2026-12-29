@@ -10,7 +10,7 @@
 set -euo pipefail
 
 API_URL="${API_URL:-http://localhost:8081}"
-SEED_PASSWORD="${SEED_PASSWORD:-SeedPass123@}"
+TEST_PASSWORD="${TEST_PASSWORD:-FlowTestPass123@}"
 
 PASS=0
 FAIL=0
@@ -68,7 +68,7 @@ section "Flow 1 — Register & Login"
 E2E_EMAIL="e2e_${TS}@example.com"
 RESP=$(curl -s -w "\n%{http_code}" -X POST "${API_URL}/api/auth/register" \
   -H "Content-Type: application/json" \
-  -d "{\"email\": \"${E2E_EMAIL}\", \"password\": \"${SEED_PASSWORD}\"}")
+  -d "{\"email\": \"${E2E_EMAIL}\", \"password\": \"${TEST_PASSWORD}\"}")
 STATUS=$(echo "$RESP" | tail -1)
 
 if [ "$STATUS" = "201" ] || [ "$STATUS" = "200" ]; then
@@ -79,7 +79,7 @@ fi
 
 RESP=$(curl -s -w "\n%{http_code}" -X POST "${API_URL}/api/auth/login" \
   -H "Content-Type: application/json" \
-  -d "{\"email\": \"${E2E_EMAIL}\", \"password\": \"${SEED_PASSWORD}\"}")
+  -d "{\"email\": \"${E2E_EMAIL}\", \"password\": \"${TEST_PASSWORD}\"}")
 STATUS=$(echo "$RESP" | tail -1)
 BODY=$(echo "$RESP" | sed '$d')
 
@@ -153,7 +153,7 @@ section "Flow 1 — Re-login (Updated Tier)"
 
 RESP=$(curl -s -w "\n%{http_code}" -X POST "${API_URL}/api/auth/login" \
   -H "Content-Type: application/json" \
-  -d "{\"email\": \"${E2E_EMAIL}\", \"password\": \"${SEED_PASSWORD}\"}")
+  -d "{\"email\": \"${E2E_EMAIL}\", \"password\": \"${TEST_PASSWORD}\"}")
 STATUS=$(echo "$RESP" | tail -1)
 BODY=$(echo "$RESP" | sed '$d')
 
@@ -495,7 +495,7 @@ section "Flow 2 — Re-login (Premium Tier)"
 
 RESP=$(curl -s -w "\n%{http_code}" -X POST "${API_URL}/api/auth/login" \
   -H "Content-Type: application/json" \
-  -d "{\"email\": \"${E2E_EMAIL}\", \"password\": \"${SEED_PASSWORD}\"}")
+  -d "{\"email\": \"${E2E_EMAIL}\", \"password\": \"${TEST_PASSWORD}\"}")
 STATUS=$(echo "$RESP" | tail -1)
 BODY=$(echo "$RESP" | sed '$d')
 

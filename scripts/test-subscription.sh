@@ -10,7 +10,7 @@
 set -euo pipefail
 
 API_URL="${API_URL:-http://localhost:8081}"
-SEED_PASSWORD="${SEED_PASSWORD:-SeedPass123@}"
+TEST_PASSWORD="${TEST_PASSWORD:-FlowTestPass123@}"
 
 PASS=0
 FAIL=0
@@ -69,7 +69,7 @@ section "Setup — Register Fresh Users"
 USER1_EMAIL="sub_test_${TS}@example.com"
 RESP=$(curl -s -w "\n%{http_code}" -X POST "${API_URL}/api/auth/register" \
   -H "Content-Type: application/json" \
-  -d "{\"email\": \"${USER1_EMAIL}\", \"password\": \"${SEED_PASSWORD}\"}")
+  -d "{\"email\": \"${USER1_EMAIL}\", \"password\": \"${TEST_PASSWORD}\"}")
 STATUS=$(echo "$RESP" | tail -1)
 BODY=$(echo "$RESP" | sed '$d')
 
@@ -82,7 +82,7 @@ fi
 # Login user 1
 RESP=$(curl -s -w "\n%{http_code}" -X POST "${API_URL}/api/auth/login" \
   -H "Content-Type: application/json" \
-  -d "{\"email\": \"${USER1_EMAIL}\", \"password\": \"${SEED_PASSWORD}\"}")
+  -d "{\"email\": \"${USER1_EMAIL}\", \"password\": \"${TEST_PASSWORD}\"}")
 STATUS=$(echo "$RESP" | tail -1)
 BODY=$(echo "$RESP" | sed '$d')
 
@@ -108,7 +108,7 @@ info "User1 ID: ${USER1_ID}"
 USER2_EMAIL="sub_fail_${TS}@example.com"
 RESP=$(curl -s -w "\n%{http_code}" -X POST "${API_URL}/api/auth/register" \
   -H "Content-Type: application/json" \
-  -d "{\"email\": \"${USER2_EMAIL}\", \"password\": \"${SEED_PASSWORD}\"}")
+  -d "{\"email\": \"${USER2_EMAIL}\", \"password\": \"${TEST_PASSWORD}\"}")
 STATUS=$(echo "$RESP" | tail -1)
 
 if [ "$STATUS" = "201" ] || [ "$STATUS" = "200" ]; then
@@ -120,7 +120,7 @@ fi
 # Login user 2
 RESP=$(curl -s -w "\n%{http_code}" -X POST "${API_URL}/api/auth/login" \
   -H "Content-Type: application/json" \
-  -d "{\"email\": \"${USER2_EMAIL}\", \"password\": \"${SEED_PASSWORD}\"}")
+  -d "{\"email\": \"${USER2_EMAIL}\", \"password\": \"${TEST_PASSWORD}\"}")
 STATUS=$(echo "$RESP" | tail -1)
 BODY=$(echo "$RESP" | sed '$d')
 
