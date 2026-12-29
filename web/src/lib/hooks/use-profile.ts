@@ -48,14 +48,20 @@ export function useProfile() {
   const updateProfileMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: UpdateProfileRequest }) =>
       updateProfile(id, data),
-    onSuccess: () => {
+    onSuccess: (profile) => {
+      if (useAuthStore.getState().activeProfile?.id === profile.id) {
+        setActiveProfile(profile);
+      }
       queryClient.invalidateQueries({ queryKey: ['auth', 'profiles'] });
     },
   });
 
   const deleteProfileMutation = useMutation({
     mutationFn: (id: string) => deleteProfile(id),
-    onSuccess: () => {
+    onSuccess: (_data, id) => {
+      if (useAuthStore.getState().activeProfile?.id === id) {
+        useAuthStore.setState({ activeProfile: null });
+      }
       queryClient.invalidateQueries({ queryKey: ['auth', 'profiles'] });
     },
   });
