@@ -56,8 +56,9 @@ public class EncodingResultConsumerTests
             .Setup(m => m.Send(It.IsAny<UpdateVideoStatusCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
-        await _consumer.HandleMessageAsync(message, CancellationToken.None);
+        var handled = await _consumer.HandleMessageAsync(message, CancellationToken.None);
 
+        Assert.True(handled);
         _mediatorMock.Verify(m => m.Send(
             It.Is<UpdateVideoStatusCommand>(cmd =>
                 cmd.ContentId == "movie-123" &&
@@ -143,7 +144,7 @@ public class EncodingResultConsumerTests
     }
 
     [Fact]
-    public async Task HandleMessage_UnknownStatus_DoesNotSendCommand()
+    public async Task HandleMessage_UnknownStatus_ReturnsFalseWithoutCommand()
     {
         var message = new EncodingResultMessage
         {
@@ -155,8 +156,9 @@ public class EncodingResultConsumerTests
             CompletedAt = "2024-06-15T10:30:00Z"
         };
 
-        await _consumer.HandleMessageAsync(message, CancellationToken.None);
+        var handled = await _consumer.HandleMessageAsync(message, CancellationToken.None);
 
+        Assert.False(handled);
         _mediatorMock.Verify(m => m.Send(
             It.IsAny<UpdateVideoStatusCommand>(),
             It.IsAny<CancellationToken>()),
@@ -185,7 +187,7 @@ public class EncodingResultConsumerTests
     }
 
     [Fact]
-    public async Task HandleMessage_MediatorReturnsFalse_DoesNotThrow()
+    public async Task HandleMessage_ContentNotFound_ReturnsFalse()
     {
         var message = CreateCompletedMessage();
 
@@ -193,9 +195,9 @@ public class EncodingResultConsumerTests
             .Setup(m => m.Send(It.IsAny<UpdateVideoStatusCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
 
-        // Should not throw even when mediator returns false (movie not found)
-        await _consumer.HandleMessageAsync(message, CancellationToken.None);
+        var handled = await _consumer.HandleMessageAsync(message, CancellationToken.None);
 
+        Assert.False(handled);
         _mediatorMock.Verify(m => m.Send(
             It.IsAny<UpdateVideoStatusCommand>(),
             It.IsAny<CancellationToken>()),

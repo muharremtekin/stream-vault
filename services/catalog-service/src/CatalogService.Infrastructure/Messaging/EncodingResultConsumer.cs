@@ -89,8 +89,15 @@ public class EncodingResultConsumer : BackgroundService
                     return;
                 }
 
-                await HandleMessageAsync(message, stoppingToken);
-                await channel.BasicAckAsync(ea.DeliveryTag, multiple: false, cancellationToken: stoppingToken);
+                if (await HandleMessageAsync(message, stoppingToken))
+                {
+                    await channel.BasicAckAsync(ea.DeliveryTag, multiple: false, cancellationToken: stoppingToken);
+                }
+                else
+                {
+                    // Retrying cannot help, so keep the message in the dead-letter queue.
+                    await channel.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: false, cancellationToken: stoppingToken);
+                }
             }
             catch (Exception ex)
             {
@@ -111,7 +118,8 @@ public class EncodingResultConsumer : BackgroundService
         await tcs.Task;
     }
 
-    internal async Task HandleMessageAsync(EncodingResultMessage message, CancellationToken cancellationToken)
+    /// <returns>False when the result can never be applied: unknown status or missing content.</returns>
+    internal async Task<bool> HandleMessageAsync(EncodingResultMessage message, CancellationToken cancellationToken)
     {
         _logger.LogInformation(
             "Processing encoding result: EventId={EventId}, EventType={EventType}, Source={Source}, " +
@@ -162,7 +170,7 @@ public class EncodingResultConsumer : BackgroundService
         else
         {
             _logger.LogWarning("Unknown encoding result status: {Status}", message.Status);
-            return;
+            return false;
         }
 
         var command = new UpdateVideoStatusCommand
@@ -177,8 +185,10 @@ public class EncodingResultConsumer : BackgroundService
         if (!result)
         {
             _logger.LogWarning(
-                "Failed to update video status for ContentId={ContentId} (movie not found or invalid transition)",
+                "Failed to update video status for ContentId={ContentId}, content not found",
                 message.ContentId);
         }
+
+        return result;
     }
 }
