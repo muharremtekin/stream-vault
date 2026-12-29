@@ -11,6 +11,7 @@ using Serilog.Formatting.Compact;
 using SubscriptionService.Api.BackgroundServices;
 using SubscriptionService.Api.Filters;
 using SubscriptionService.Api.Middleware;
+using SubscriptionService.Application.Behaviors;
 using SubscriptionService.Application.Interfaces;
 using SubscriptionService.Infrastructure;
 using SubscriptionService.Infrastructure.Persistence;
@@ -82,7 +83,10 @@ builder.Services.AddSwaggerGen(options =>
 
 // MediatR
 builder.Services.AddMediatR(cfg =>
-    cfg.RegisterServicesFromAssembly(typeof(IPlanRepository).Assembly));
+{
+    cfg.RegisterServicesFromAssembly(typeof(IPlanRepository).Assembly);
+    cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
+});
 
 // FluentValidation
 builder.Services.AddValidatorsFromAssembly(typeof(IPlanRepository).Assembly);

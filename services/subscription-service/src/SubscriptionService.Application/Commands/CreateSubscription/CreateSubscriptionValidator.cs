@@ -14,6 +14,7 @@ public class CreateSubscriptionValidator : AbstractValidator<CreateSubscriptionC
 
         RuleFor(x => x.CardNumber)
             .NotEmpty().WithMessage("Card number is required.")
+            .Length(13, 23).WithMessage("Card number must be between 13 and 23 characters.")
             .CreditCard().WithMessage("A valid card number is required.");
     }
 }

@@ -1,6 +1,7 @@
 using FluentAssertions;
 using FluentValidation.TestHelper;
 using Xunit;
+using SubscriptionService.Application.Commands.ChangePlan;
 using SubscriptionService.Application.Commands.CreateSubscription;
 
 namespace SubscriptionService.UnitTests.Validators;
@@ -59,5 +60,19 @@ public class CreateSubscriptionValidatorTests
         var result = _validator.TestValidate(command);
 
         result.ShouldHaveValidationErrorFor(x => x.CardNumber);
+    }
+
+    // Both pass the Luhn check, so only the length rule rejects them.
+    [Theory]
+    [InlineData("000000000000")]
+    [InlineData("000000000000000000000000")]
+    public void Validate_CardNumberOfWrongLength_HasValidationError(string cardNumber)
+    {
+        var command = new CreateSubscriptionCommand(Guid.NewGuid(), Guid.NewGuid(), cardNumber);
+
+        _validator.TestValidate(command).ShouldHaveValidationErrorFor(x => x.CardNumber);
+        new ChangePlanValidator()
+            .TestValidate(new ChangePlanCommand(command.UserId, command.PlanId, cardNumber))
+            .ShouldHaveValidationErrorFor(x => x.CardNumber);
     }
 }
