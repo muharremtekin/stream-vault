@@ -71,7 +71,7 @@ A microservices-based streaming platform backend built with .NET 8, Go, Rust, an
 | Service Discovery | HashiCorp Consul |
 | Message Broker | RabbitMQ 3.13 (6 topic exchanges, 13 queues, outbox pattern) |
 | Search Engine | Elasticsearch 8.12 (Turkish + English analyzers) |
-| Object Storage | MinIO (S3-compatible) |
+| Object Storage | Silo, a maintained MinIO fork (S3-compatible) |
 | Caching & State | Redis (Rate Limiting, Watch Progress, Search Cache, Trending, Recommendations) |
 | Distributed Tracing | OpenTelemetry SDK + Jaeger (OTLP gRPC/HTTP) |
 | Metrics & Dashboards | Prometheus + Grafana (4 dashboards, alert rules) |
