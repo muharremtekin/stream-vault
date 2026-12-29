@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Plus, Trash2 } from 'lucide-react';
 
+import { randomId } from '@/lib/utils/random-id';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 
@@ -21,14 +22,14 @@ interface CastInputProps {
 }
 
 export function CastInput({ value, onChange, error }: CastInputProps) {
-  const [keys, setKeys] = useState<string[]>(() => value.map((m) => m.id ?? crypto.randomUUID()));
+  const [keys, setKeys] = useState<string[]>(() => value.map((m) => m.id ?? randomId()));
   const t = useTranslations('admin.contentForm');
 
   // Falls back to the index for members that arrive after the first render.
   const rowKeys = value.map((m, i) => m.id ?? keys[i] ?? String(i));
 
   const addMember = () => {
-    const id = crypto.randomUUID();
+    const id = randomId();
     setKeys([...rowKeys, id]);
     onChange([...value, { id, name: '', role: '' }]);
   };

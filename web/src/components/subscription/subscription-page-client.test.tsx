@@ -74,7 +74,7 @@ beforeEach(() => {
   useAuthStore
     .getState()
     .setAuth({ id: 'u1', email: 'a@b.co', role: 'Free', profileCount: 0 }, 'access', 'refresh');
-  vi.mocked(getMySubscription).mockRejectedValue(httpError(404));
+  vi.mocked(getMySubscription).mockReset().mockRejectedValue(httpError(404));
 });
 
 afterEach(() => {
@@ -99,8 +99,24 @@ describe('SubscriptionPageClient', () => {
     await pay(2);
 
     const [first, second] = sentKeys(subscribe);
-    expect(first).toMatch(/^[0-9a-f-]{36}$/);
+    expect(first).toMatch(/^[0-9a-f]{32}$/);
     expect(second).toBe(first);
+  });
+
+  it('Ödeme — yanıt gelmedi — form dolu kalır', async () => {
+    vi.mocked(subscribe).mockRejectedValue(httpError());
+    vi.mocked(getMySubscription)
+      .mockRejectedValueOnce(httpError(404))
+      .mockReturnValue(new Promise(() => {})); // the second answer is still on its way
+    renderPage();
+    await openPaymentForm();
+
+    await pay(1);
+    await waitFor(() => expect(getMySubscription).toHaveBeenCalledTimes(2));
+    // The page renders the refetch a moment later
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(screen.getByLabelText('cardNumber')).toHaveProperty('value', '4242424242424242');
   });
 
   it('Ödeme — kart reddedildi, tekrar gönderilir — yeni anahtar kullanılır', async () => {
@@ -112,7 +128,7 @@ describe('SubscriptionPageClient', () => {
     await pay(2);
 
     const [first, second] = sentKeys(subscribe);
-    expect(second).toMatch(/^[0-9a-f-]{36}$/);
+    expect(second).toMatch(/^[0-9a-f]{32}$/);
     expect(second).not.toBe(first);
   });
 
@@ -155,7 +171,7 @@ describe('SubscriptionPageClient', () => {
     }
 
     const [first, second] = sentKeys(changePlan);
-    expect(first).toMatch(/^[0-9a-f-]{36}$/);
+    expect(first).toMatch(/^[0-9a-f]{32}$/);
     expect(second).toBe(first);
   });
 });

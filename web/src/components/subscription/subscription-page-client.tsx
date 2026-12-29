@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { useSubscription } from '@/lib/hooks/use-subscription';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import { extractErrorMessage, getErrorStatus } from '@/lib/utils/error';
+import { randomId } from '@/lib/utils/random-id';
 import { PlanCards } from '@/components/subscription/plan-cards';
 import { PaymentForm } from '@/components/subscription/payment-form';
 import { ActiveSubscriptionView } from '@/components/subscription/active-subscription-view';
@@ -46,7 +47,7 @@ export function SubscriptionPageClient() {
 
   const handleSelectPlan = useCallback(
     (planId: string) => {
-      idempotencyKey.current = crypto.randomUUID();
+      idempotencyKey.current = randomId();
       if (hasSubscription) {
         setChangePlanId(planId);
         setShowChangePlan(true);
@@ -63,7 +64,7 @@ export function SubscriptionPageClient() {
       const status = getErrorStatus(error);
       // Only 422 says that this key is used up and nothing was charged.
       // After any other failure an earlier attempt may still have been charged.
-      if (status === 422) idempotencyKey.current = crypto.randomUUID();
+      if (status === 422) idempotencyKey.current = randomId();
       toast.error(status === 409 ? tApi('subscriptionConflict') : extractErrorMessage(error));
     },
     [tApi]
@@ -117,7 +118,8 @@ export function SubscriptionPageClient() {
     }
   }, [cancelMutate, tApi]);
 
-  if (isLoadingSubscription) {
+  // An open payment form stays: a failed payment loads the subscription again
+  if (isLoadingSubscription && !showPayment) {
     return (
       <div className="space-y-8">
         <PlanCards plans={[]} currentTier={null} onSelectPlan={() => {}} isLoading />
