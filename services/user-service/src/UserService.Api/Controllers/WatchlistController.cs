@@ -1,9 +1,10 @@
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using UserService.Api.Extensions;
 using UserService.Application.Commands.AddToWatchlist;
+using UserService.Application.Commands.RemoveFromWatchlist;
 using UserService.Application.DTOs;
-using UserService.Application.Interfaces;
 using UserService.Application.Queries.GetWatchlist;
 using UserService.Domain.Enums;
 
@@ -15,12 +16,10 @@ namespace UserService.Api.Controllers;
 public class WatchlistController : ControllerBase
 {
     private readonly IMediator _mediator;
-    private readonly IWatchlistRepository _watchlistRepository;
 
-    public WatchlistController(IMediator mediator, IWatchlistRepository watchlistRepository)
+    public WatchlistController(IMediator mediator)
     {
         _mediator = mediator;
-        _watchlistRepository = watchlistRepository;
     }
 
     /// <summary>
@@ -28,11 +27,17 @@ public class WatchlistController : ControllerBase
     /// </summary>
     [HttpGet("profile/{profileId:guid}")]
     [ProducesResponseType(typeof(List<WatchlistItemDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetWatchlist(
         Guid profileId,
         CancellationToken cancellationToken)
     {
-        var query = new GetWatchlistQuery(profileId);
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        var query = new GetWatchlistQuery(userId, profileId);
         var result = await _mediator.Send(query, cancellationToken);
         return Ok(result);
     }
@@ -43,11 +48,18 @@ public class WatchlistController : ControllerBase
     [HttpPost]
     [ProducesResponseType(typeof(WatchlistItemDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> AddToWatchlist(
         [FromBody] AddToWatchlistRequest request,
         CancellationToken cancellationToken)
     {
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
         var command = new AddToWatchlistCommand(
+            userId,
             request.ProfileId,
             request.ContentId,
             request.ContentType);
@@ -66,7 +78,12 @@ public class WatchlistController : ControllerBase
         Guid id,
         CancellationToken cancellationToken)
     {
-        await _watchlistRepository.DeleteAsync(id, cancellationToken);
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        await _mediator.Send(new RemoveFromWatchlistCommand(userId, id), cancellationToken);
         return NoContent();
     }
 }

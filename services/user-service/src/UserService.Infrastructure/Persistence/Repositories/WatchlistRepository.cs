@@ -22,6 +22,13 @@ public class WatchlistRepository : IWatchlistRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<WatchlistItem?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return await _context.WatchlistItems
+            .AsNoTracking()
+            .FirstOrDefaultAsync(w => w.Id == id, cancellationToken);
+    }
+
     public async Task AddAsync(WatchlistItem item, CancellationToken cancellationToken = default)
     {
         await _context.WatchlistItems.AddAsync(item, cancellationToken);

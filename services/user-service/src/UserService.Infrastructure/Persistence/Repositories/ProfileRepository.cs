@@ -29,17 +29,30 @@ public class ProfileRepository : IProfileRepository
             .FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
     }
 
-    public async Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken = default)
+    public async Task<bool> ExistsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
         return await _context.Profiles
             .AsNoTracking()
-            .AnyAsync(p => p.Id == id, cancellationToken);
+            .AnyAsync(p => p.Id == id && p.UserId == userId, cancellationToken);
     }
 
     public async Task AddAsync(Profile profile, CancellationToken cancellationToken = default)
     {
         await _context.Profiles.AddAsync(profile, cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task UpdateAsync(Profile profile, CancellationToken cancellationToken = default)
+    {
+        _context.Profiles.Update(profile);
+        await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        await _context.Profiles
+            .Where(p => p.Id == id)
+            .ExecuteDeleteAsync(cancellationToken);
     }
 
     public async Task<int> CountByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)

@@ -33,6 +33,7 @@ public class ExceptionHandlingMiddleware
         var (statusCode, message) = exception switch
         {
             UserNotFoundException => (HttpStatusCode.NotFound, exception.Message),
+            ProfileNotFoundException => (HttpStatusCode.NotFound, exception.Message),
             DuplicateEmailException => (HttpStatusCode.Conflict, exception.Message),
             InvalidOperationException => (HttpStatusCode.BadRequest, exception.Message),
             FluentValidation.ValidationException validationEx => (

@@ -2,6 +2,7 @@ using MediatR;
 using UserService.Application.DTOs;
 using UserService.Application.Interfaces;
 using UserService.Domain.Entities;
+using UserService.Domain.Exceptions;
 
 namespace UserService.Application.Commands.AddToWatchlist;
 
@@ -20,10 +21,10 @@ public class AddToWatchlistHandler : IRequestHandler<AddToWatchlistCommand, Watc
 
     public async Task<WatchlistItemDto> Handle(AddToWatchlistCommand request, CancellationToken cancellationToken)
     {
-        var profileExists = await _profileRepository.ExistsAsync(request.ProfileId, cancellationToken);
-        if (!profileExists)
+        var ownsProfile = await _profileRepository.ExistsAsync(request.ProfileId, request.UserId, cancellationToken);
+        if (!ownsProfile)
         {
-            throw new InvalidOperationException($"Profile with ID '{request.ProfileId}' was not found.");
+            throw new ProfileNotFoundException(request.ProfileId);
         }
 
         var watchlistItem = new WatchlistItem
