@@ -1,6 +1,7 @@
 using CatalogService.Application.Commands.UpdateVideoStatus;
 using CatalogService.Domain.Enums;
 using CatalogService.Infrastructure.Messaging;
+using FluentValidation;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -121,6 +122,17 @@ public class EncodingResultConsumerTests
         Assert.Equal(1080, qualities[1].Height);
         Assert.Equal(5000, qualities[1].BitrateKbps);
         Assert.Equal(15, qualities[1].SegmentCount);
+    }
+
+    // An exception here would put the message back in the queue forever.
+    [Fact]
+    public async Task HandleMessage_WhenCommandIsInvalid_ReturnsFalse()
+    {
+        _mediatorMock
+            .Setup(m => m.Send(It.IsAny<UpdateVideoStatusCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ValidationException("Content ID is required."));
+
+        Assert.False(await _consumer.HandleMessageAsync(CreateCompletedMessage(), CancellationToken.None));
     }
 
     [Fact]

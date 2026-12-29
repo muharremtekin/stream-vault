@@ -52,7 +52,7 @@ public class CreateMovieValidator : AbstractValidator<CreateMovieCommand>
         });
     }
 
-    private static bool BeAValidUrl(string? url)
+    internal static bool BeAValidUrl(string? url)
     {
         if (string.IsNullOrEmpty(url)) return true;
         return Uri.TryCreate(url, UriKind.Absolute, out var result)

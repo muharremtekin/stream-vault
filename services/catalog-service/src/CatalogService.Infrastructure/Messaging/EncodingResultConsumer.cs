@@ -3,6 +3,7 @@ using System.Text.Json;
 using CatalogService.Application.Commands.UpdateVideoStatus;
 using CatalogService.Domain.Enums;
 using CatalogService.Domain.ValueObjects;
+using FluentValidation;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -118,7 +119,7 @@ public class EncodingResultConsumer : BackgroundService
         await tcs.Task;
     }
 
-    /// <returns>False when the result can never be applied: unknown status or missing content.</returns>
+    /// <returns>False when the result can never be applied: unknown status, invalid data or missing content.</returns>
     internal async Task<bool> HandleMessageAsync(EncodingResultMessage message, CancellationToken cancellationToken)
     {
         _logger.LogInformation(
@@ -180,7 +181,16 @@ public class EncodingResultConsumer : BackgroundService
             StreamingInfo = streamingInfo
         };
 
-        var result = await mediator.Send(command, cancellationToken);
+        bool result;
+        try
+        {
+            result = await mediator.Send(command, cancellationToken);
+        }
+        catch (ValidationException ex)
+        {
+            _logger.LogWarning(ex, "Invalid encoding result for JobId={JobId}", message.JobId);
+            return false;
+        }
 
         if (!result)
         {

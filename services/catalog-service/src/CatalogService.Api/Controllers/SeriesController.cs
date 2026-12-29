@@ -40,6 +40,9 @@ public class SeriesController : ControllerBase
         [FromQuery] int? year = null,
         CancellationToken cancellationToken = default)
     {
+        page = Math.Clamp(page, 1, 1_000_000);
+        pageSize = Math.Clamp(pageSize, 1, 100);
+
         var seriesList = await _seriesRepository.GetAllAsync(page, pageSize, genre, sort, year, cancellationToken);
         var totalCount = await _seriesRepository.CountAsync(genre, year, cancellationToken);
         var seriesDtos = _mapper.Map<List<SeriesDto>>(seriesList);

@@ -1,4 +1,5 @@
 using CatalogService.Api.Middleware;
+using CatalogService.Application.Behaviors;
 using CatalogService.Application.Commands.CreateMovie;
 using CatalogService.Application.Mappings;
 using CatalogService.Infrastructure;
@@ -76,7 +77,10 @@ builder.Services.AddSwaggerGen(options =>
 
 // MediatR
 builder.Services.AddMediatR(cfg =>
-    cfg.RegisterServicesFromAssemblyContaining<CreateMovieCommand>());
+{
+    cfg.RegisterServicesFromAssemblyContaining<CreateMovieCommand>();
+    cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
+});
 
 // AutoMapper
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
