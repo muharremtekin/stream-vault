@@ -146,7 +146,7 @@ Tracing is off by default. Turn on `TRACING_ENABLED` only together with the `obs
 
 ### Addresses
 
-Only the API Gateway (`8081`) and the web app (`3001`) are reachable from other machines. Every other port is published on `127.0.0.1` by `docker-compose.override.yml`.
+Only the API Gateway (`8081`) and the web app (`3001`) are reachable from other machines. Every other port is published on `127.0.0.1` by `docker-compose.override.yml`. To open the web app from another machine, set `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL` and `GATEWAY_CORS_ALLOWED_ORIGINS` in `.env` to addresses that machine can reach, then rebuild the web image. The gateway accepts browser requests from `http://localhost:3001` only, unless that list says otherwise.
 
 | Service | URL | Notes |
 |---------|-----|-------|

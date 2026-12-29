@@ -166,6 +166,22 @@ func TestLoad_WithOriginListFromEnvironment_SplitsOnComma(t *testing.T) {
 	}
 }
 
+// docker-compose.yml always passes the variable, empty when .env does not set it.
+func TestLoad_WithEmptyOriginVariable_KeepsConfigFileValue(t *testing.T) {
+	t.Setenv("GATEWAY_JWT_SECRET", testSecret)
+	t.Setenv("GATEWAY_CORS_ALLOWED_ORIGINS", "")
+
+	cfg, err := Load(repoConfigPath)
+	if err != nil {
+		t.Fatalf("Load returned error: %v", err)
+	}
+
+	want := []string{"http://localhost:3001"}
+	if !slices.Equal(cfg.CORS.AllowedOrigins, want) {
+		t.Errorf("cors.allowed_origins = %q, want %q", cfg.CORS.AllowedOrigins, want)
+	}
+}
+
 func TestLoad_WithWildcardOrigin_ReturnsError(t *testing.T) {
 	t.Setenv("GATEWAY_JWT_SECRET", testSecret)
 
