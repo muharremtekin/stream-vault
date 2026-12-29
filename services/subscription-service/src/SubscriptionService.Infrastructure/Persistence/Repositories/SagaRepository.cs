@@ -20,6 +20,11 @@ public class SagaRepository : ISagaRepository
             .FirstOrDefaultAsync(s => s.Id == id, cancellationToken);
     }
 
+    public Task<bool> ExistsByIdempotencyKeyAsync(string idempotencyKey, CancellationToken cancellationToken = default)
+    {
+        return _context.SagaStates.AnyAsync(s => s.IdempotencyKey == idempotencyKey, cancellationToken);
+    }
+
     public async Task AddAsync(SagaState saga, CancellationToken cancellationToken = default)
     {
         await _context.SagaStates.AddAsync(saga, cancellationToken);

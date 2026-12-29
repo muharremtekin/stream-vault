@@ -31,6 +31,13 @@ public class SubscriptionRepository : ISubscriptionRepository
                 cancellationToken);
     }
 
+    public Task<Subscription?> GetPendingByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        return _context.Subscriptions.FirstOrDefaultAsync(
+            s => s.UserId == userId && s.Status == SubscriptionStatus.PendingPayment,
+            cancellationToken);
+    }
+
     public async Task<Guid?> GetActiveSubscriptionIdByUserIdAsync(
         Guid userId,
         CancellationToken cancellationToken = default)

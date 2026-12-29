@@ -86,7 +86,7 @@ public class SubscriptionSagaTests
     [Fact]
     public async Task ExecuteAsync_HappyPath_ReturnsActiveSubscription()
     {
-        var result = await _saga.ExecuteAsync(_userId, _planId, CardNumber, CancellationToken.None);
+        var result = await _saga.ExecuteAsync(_userId, _planId, CardNumber, null, CancellationToken.None);
 
         result.Should().NotBeNull();
         result.Status.Should().Be(SubscriptionStatus.Active);
@@ -97,7 +97,7 @@ public class SubscriptionSagaTests
     [Fact]
     public async Task ExecuteAsync_HappyPath_CreatesPaymentRecord()
     {
-        await _saga.ExecuteAsync(_userId, _planId, CardNumber, CancellationToken.None);
+        await _saga.ExecuteAsync(_userId, _planId, CardNumber, null, CancellationToken.None);
 
         _payRepo.Verify(r => r.AddAsync(
             It.Is<Payment>(p =>
@@ -110,7 +110,7 @@ public class SubscriptionSagaTests
     [Fact]
     public async Task ExecuteAsync_HappyPath_CreatesInvoice()
     {
-        await _saga.ExecuteAsync(_userId, _planId, CardNumber, CancellationToken.None);
+        await _saga.ExecuteAsync(_userId, _planId, CardNumber, null, CancellationToken.None);
 
         _invoiceRepo.Verify(r => r.AddAsync(
             It.Is<Invoice>(i => i.InvoiceNumber == "INV-20260419-000001"),
@@ -120,7 +120,7 @@ public class SubscriptionSagaTests
     [Fact]
     public async Task ExecuteAsync_HappyPath_PublishesOutboxEvents()
     {
-        await _saga.ExecuteAsync(_userId, _planId, CardNumber, CancellationToken.None);
+        await _saga.ExecuteAsync(_userId, _planId, CardNumber, null, CancellationToken.None);
 
         _outboxRepo.Verify(r => r.AddAsync(
             It.Is<OutboxMessage>(m => m.EventType == "subscription.created"),
@@ -134,7 +134,7 @@ public class SubscriptionSagaTests
     [Fact]
     public async Task ExecuteAsync_HappyPath_SagaCompletedStatus()
     {
-        await _saga.ExecuteAsync(_userId, _planId, CardNumber, CancellationToken.None);
+        await _saga.ExecuteAsync(_userId, _planId, CardNumber, null, CancellationToken.None);
 
         _sagaRepo.Verify(r => r.UpdateAsync(
             It.Is<SagaState>(s => s.Status == SagaStatus.Completed),
@@ -148,7 +148,7 @@ public class SubscriptionSagaTests
         _planRepo.Setup(r => r.GetByIdAsync(_planId, It.IsAny<CancellationToken>()))
             .ReturnsAsync((Plan?)null);
 
-        var act = () => _saga.ExecuteAsync(_userId, _planId, CardNumber, CancellationToken.None);
+        var act = () => _saga.ExecuteAsync(_userId, _planId, CardNumber, null, CancellationToken.None);
 
         await act.Should().ThrowAsync<PlanNotFoundException>();
     }
@@ -165,7 +165,7 @@ public class SubscriptionSagaTests
         _subRepo.Setup(r => r.GetActiveByUserIdAsync(_userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(existing);
 
-        var act = () => _saga.ExecuteAsync(_userId, _planId, CardNumber, CancellationToken.None);
+        var act = () => _saga.ExecuteAsync(_userId, _planId, CardNumber, null, CancellationToken.None);
 
         await act.Should().ThrowAsync<ActiveSubscriptionExistsException>();
     }
@@ -176,7 +176,7 @@ public class SubscriptionSagaTests
         _payGateway.Setup(g => g.ChargeAsync(CardNumber, _standardPlan.PriceMonthly, "TRY", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PaymentResult(false, null, "Insufficient funds"));
 
-        var act = () => _saga.ExecuteAsync(_userId, _planId, CardNumber, CancellationToken.None);
+        var act = () => _saga.ExecuteAsync(_userId, _planId, CardNumber, null, CancellationToken.None);
 
         await act.Should().ThrowAsync<PaymentFailedException>();
     }
@@ -198,7 +198,7 @@ public class SubscriptionSagaTests
 
         try
         {
-            await _saga.ExecuteAsync(_userId, _planId, CardNumber, CancellationToken.None);
+            await _saga.ExecuteAsync(_userId, _planId, CardNumber, null, CancellationToken.None);
         }
         catch (PaymentFailedException) { }
 
@@ -213,7 +213,7 @@ public class SubscriptionSagaTests
         _invoiceRepo.Setup(r => r.GenerateInvoiceNumberAsync(It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("DB error"));
 
-        var act = () => _saga.ExecuteAsync(_userId, _planId, CardNumber, CancellationToken.None);
+        var act = () => _saga.ExecuteAsync(_userId, _planId, CardNumber, null, CancellationToken.None);
 
         await act.Should().ThrowAsync<PaymentFailedException>();
 
@@ -250,7 +250,7 @@ public class SubscriptionSagaTests
 
         try
         {
-            await _saga.ExecuteAsync(_userId, _planId, CardNumber, CancellationToken.None);
+            await _saga.ExecuteAsync(_userId, _planId, CardNumber, null, CancellationToken.None);
         }
         catch (PaymentFailedException) { }
 
@@ -264,11 +264,173 @@ public class SubscriptionSagaTests
         _payGateway.Setup(g => g.ChargeAsync("12", _standardPlan.PriceMonthly, "TRY", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PaymentResult(true, "txn_short", null));
 
-        await _saga.ExecuteAsync(_userId, _planId, "12", CancellationToken.None);
+        await _saga.ExecuteAsync(_userId, _planId, "12", null, CancellationToken.None);
 
         _payRepo.Verify(r => r.AddAsync(
             It.Is<Payment>(p => p.CardLastFour == "12"),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DuplicatePendingInsert_ThrowsConflictWithoutCharge()
+    {
+        _unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ActiveSubscriptionExistsException(_userId));
+
+        var act = () => _saga.ExecuteAsync(_userId, _planId, CardNumber, null, CancellationToken.None);
+
+        await act.Should().ThrowAsync<ActiveSubscriptionExistsException>();
+        VerifyNoCharge();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_RepeatedIdempotencyKey_ThrowsConflictBeforeAnythingElse()
+    {
+        _sagaRepo.Setup(r => r.ExistsByIdempotencyKeyAsync($"{_userId}:key-1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _subRepo.Setup(r => r.GetActiveByUserIdAsync(_userId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Subscription { UserId = _userId, Status = SubscriptionStatus.Active });
+
+        var act = () => _saga.ExecuteAsync(_userId, _planId, CardNumber, "key-1", CancellationToken.None);
+
+        await act.Should().ThrowAsync<IdempotencyConflictException>();
+        VerifyNoCharge();
+    }
+
+    [Theory]
+    [InlineData("key-1")]
+    [InlineData(null)]
+    public async Task ExecuteAsync_IdempotencyKey_IsStoredWithUserId(string? key)
+    {
+        SagaState? added = null;
+        _sagaRepo.Setup(r => r.AddAsync(It.IsAny<SagaState>(), It.IsAny<CancellationToken>()))
+            .Callback<SagaState, CancellationToken>((s, _) => added = s);
+
+        await _saga.ExecuteAsync(_userId, _planId, CardNumber, key, CancellationToken.None);
+
+        added!.IdempotencyKey.Should().Be(key is null ? null : $"{_userId}:{key}");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_RequestCancelledAfterCharge_CompletesOrRefunds()
+    {
+        using var request = new CancellationTokenSource();
+        _payGateway.Setup(g => g.ChargeAsync(CardNumber, _standardPlan.PriceMonthly, "TRY", It.IsAny<CancellationToken>()))
+            .Callback(() => request.Cancel())
+            .ReturnsAsync(new PaymentResult(true, "txn_123", null));
+        _unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .Returns<CancellationToken>(token => token.IsCancellationRequested
+                ? Task.FromCanceled<int>(token)
+                : Task.FromResult(1));
+
+        var result = await _saga.ExecuteAsync(_userId, _planId, CardNumber, null, request.Token);
+
+        result.Status.Should().Be(SubscriptionStatus.Active);
+        _payGateway.Verify(g => g.ChargeAsync(
+            It.IsAny<string>(), It.IsAny<decimal>(), It.IsAny<string>(), CancellationToken.None), Times.Once);
+        _invoiceRepo.Verify(r => r.GenerateInvoiceNumberAsync(CancellationToken.None), Times.Once);
+    }
+
+    [Theory]
+    [InlineData("payment")]
+    [InlineData("invoice")]
+    [InlineData("save")]
+    public async Task ExecuteAsync_FailureAfterCharge_RefundsTransaction(string failingStep)
+    {
+        var error = new TimeoutException("DB error");
+        if (failingStep == "payment")
+        {
+            _payRepo.Setup(r => r.AddAsync(It.IsAny<Payment>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(error);
+        }
+        else if (failingStep == "invoice")
+        {
+            _invoiceRepo.Setup(r => r.GenerateInvoiceNumberAsync(It.IsAny<CancellationToken>()))
+                .ThrowsAsync(error);
+        }
+        else
+        {
+            _unitOfWork.SetupSequence(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(1)
+                .ThrowsAsync(error)
+                .ReturnsAsync(1)
+                .ReturnsAsync(1);
+        }
+
+        var act = () => _saga.ExecuteAsync(_userId, _planId, CardNumber, null, CancellationToken.None);
+
+        await act.Should().ThrowAsync<PaymentFailedException>();
+        _payGateway.Verify(g => g.RefundAsync("txn_123", 0, CancellationToken.None), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_SagaStatusCannotBeSaved_StillRefunds()
+    {
+        _unitOfWork.SetupSequence(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(1)
+            .ThrowsAsync(new TimeoutException("DB error"))
+            .ThrowsAsync(new TimeoutException("DB error"))
+            .ThrowsAsync(new TimeoutException("DB error"));
+
+        var act = () => _saga.ExecuteAsync(_userId, _planId, CardNumber, null, CancellationToken.None);
+
+        await act.Should().ThrowAsync<Exception>();
+        _payGateway.Verify(g => g.RefundAsync("txn_123", 0, CancellationToken.None), Times.Once);
+    }
+
+    [Theory]
+    [InlineData("check")]
+    [InlineData("save")]
+    public async Task ExecuteAsync_ActiveSubscriptionAppearsAfterCharge_RefundsAndThrowsConflict(string detectedBy)
+    {
+        if (detectedBy == "check")
+        {
+            _subRepo.SetupSequence(r => r.GetActiveByUserIdAsync(_userId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((Subscription?)null)
+                .ReturnsAsync(new Subscription { UserId = _userId, Status = SubscriptionStatus.Active });
+        }
+        else
+        {
+            _unitOfWork.SetupSequence(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(1)
+                .ThrowsAsync(new ActiveSubscriptionExistsException(_userId))
+                .ReturnsAsync(1)
+                .ReturnsAsync(1);
+        }
+
+        var act = () => _saga.ExecuteAsync(_userId, _planId, CardNumber, null, CancellationToken.None);
+
+        await act.Should().ThrowAsync<ActiveSubscriptionExistsException>();
+        _payGateway.Verify(g => g.RefundAsync("txn_123", 0, CancellationToken.None), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(6, SubscriptionStatus.Failed)]
+    [InlineData(4, SubscriptionStatus.PendingPayment)]
+    public async Task ExecuteAsync_PendingSubscription_IsFailedOnlyWhenStale(int ageMinutes, SubscriptionStatus expected)
+    {
+        var pending = new Subscription
+        {
+            UserId = _userId,
+            Status = SubscriptionStatus.PendingPayment,
+            CreatedAt = DateTime.UtcNow.AddMinutes(-ageMinutes)
+        };
+        _subRepo.Setup(r => r.GetPendingByUserIdAsync(_userId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(pending);
+
+        await _saga.ExecuteAsync(_userId, _planId, CardNumber, null, CancellationToken.None);
+
+        pending.Status.Should().Be(expected);
+        _subRepo.Verify(
+            r => r.UpdateAsync(pending, It.IsAny<CancellationToken>()),
+            expected == SubscriptionStatus.Failed ? Times.Once() : Times.Never());
+    }
+
+    private void VerifyNoCharge()
+    {
+        _payGateway.Verify(g => g.ChargeAsync(
+            It.IsAny<string>(), It.IsAny<decimal>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     [Fact]

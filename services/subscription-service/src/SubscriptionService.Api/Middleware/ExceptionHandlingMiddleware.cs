@@ -35,6 +35,7 @@ public class ExceptionHandlingMiddleware
             PlanNotFoundException => (HttpStatusCode.NotFound, exception.Message),
             SubscriptionNotFoundException => (HttpStatusCode.NotFound, exception.Message),
             ActiveSubscriptionExistsException => (HttpStatusCode.Conflict, exception.Message),
+            IdempotencyConflictException => (HttpStatusCode.Conflict, exception.Message),
             PaymentFailedException => (HttpStatusCode.UnprocessableEntity, exception.Message),
             InvalidOperationException => (HttpStatusCode.BadRequest, exception.Message),
             FluentValidation.ValidationException validationEx => (

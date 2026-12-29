@@ -41,9 +41,7 @@ public class CompensatingActions
 
         if (data.TransactionId is not null)
         {
-            saga.Status = SagaStatus.Compensating;
-            await _sagaRepository.UpdateAsync(saga, cancellationToken);
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            await MarkCompensatingAsync(saga, cancellationToken);
 
             _logger.LogInformation(
                 "Refunding transaction {TransactionId} for saga {SagaId}",
@@ -76,6 +74,22 @@ public class CompensatingActions
         _logger.LogWarning("CreateSubscription saga {SagaId} compensation completed", saga.Id);
     }
 
+    // The status is bookkeeping: failing to write it must not keep the user's money.
+    private async Task MarkCompensatingAsync(SagaState saga, CancellationToken cancellationToken)
+    {
+        try
+        {
+            saga.Status = SagaStatus.Compensating;
+            await _sagaRepository.UpdateAsync(saga, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not mark saga {SagaId} as compensating", saga.Id);
+            _unitOfWork.DiscardPendingChanges();
+        }
+    }
+
     public async Task CompensateChangePlanAsync(
         SagaState saga,
         ChangePlanSagaData data,
@@ -90,9 +104,7 @@ public class CompensatingActions
 
         if (data.TransactionId is not null)
         {
-            saga.Status = SagaStatus.Compensating;
-            await _sagaRepository.UpdateAsync(saga, cancellationToken);
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            await MarkCompensatingAsync(saga, cancellationToken);
 
             _logger.LogInformation(
                 "Refunding transaction {TransactionId} for saga {SagaId}",

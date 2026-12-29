@@ -32,7 +32,8 @@ public class SubscriptionsController : ControllerBase
         if (!TryGetUserId(out var userId))
             return Unauthorized(new { error = "X-User-Id header is missing or invalid." });
 
-        var command = new CreateSubscriptionCommand(userId, request.PlanId, request.CardNumber);
+        var command = new CreateSubscriptionCommand(
+            userId, request.PlanId, request.CardNumber, GetIdempotencyKey());
         var result = await _mediator.Send(command, cancellationToken);
         return StatusCode(StatusCodes.Status201Created, result);
     }
@@ -57,6 +58,7 @@ public class SubscriptionsController : ControllerBase
     [ProducesResponseType(typeof(ChangePlanResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> ChangePlan(
         [FromBody] ChangePlanRequest request,
         CancellationToken cancellationToken)
@@ -64,7 +66,8 @@ public class SubscriptionsController : ControllerBase
         if (!TryGetUserId(out var userId))
             return Unauthorized(new { error = "X-User-Id header is missing or invalid." });
 
-        var command = new ChangePlanCommand(userId, request.NewPlanId, request.CardNumber);
+        var command = new ChangePlanCommand(
+            userId, request.NewPlanId, request.CardNumber, GetIdempotencyKey());
         var result = await _mediator.Send(command, cancellationToken);
         return Ok(result);
     }
@@ -109,6 +112,12 @@ public class SubscriptionsController : ControllerBase
         var payments = await _mediator.Send(
             new GetPaymentHistoryQuery(userId, limit, offset), cancellationToken);
         return Ok(payments);
+    }
+
+    private string? GetIdempotencyKey()
+    {
+        var header = Request.Headers["Idempotency-Key"].FirstOrDefault();
+        return string.IsNullOrWhiteSpace(header) ? null : header;
     }
 
     private bool TryGetUserId(out Guid userId)

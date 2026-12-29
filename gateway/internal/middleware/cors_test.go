@@ -3,6 +3,7 @@ package middleware
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -117,8 +118,11 @@ func TestCORS_PreflightOptions_Returns204(t *testing.T) {
 	if rec.Header().Get("Access-Control-Allow-Methods") == "" {
 		t.Error("expected Access-Control-Allow-Methods header on preflight")
 	}
-	if rec.Header().Get("Access-Control-Allow-Headers") == "" {
-		t.Error("expected Access-Control-Allow-Headers header on preflight")
+	allowedHeaders := rec.Header().Get("Access-Control-Allow-Headers")
+	for _, name := range []string{"Authorization", "Content-Type", "X-Profile-Id", "Idempotency-Key"} {
+		if !strings.Contains(allowedHeaders, name) {
+			t.Errorf("expected %s in Access-Control-Allow-Headers, got %q", name, allowedHeaders)
+		}
 	}
 	if rec.Header().Get("Access-Control-Max-Age") == "" {
 		t.Error("expected Access-Control-Max-Age header on preflight")

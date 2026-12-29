@@ -288,6 +288,11 @@ namespace SubscriptionService.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("error_message");
 
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("idempotency_key");
+
                     b.Property<string>("SagaType")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -311,6 +316,11 @@ namespace SubscriptionService.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_saga_states");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("idx_saga_states_idempotency_key")
+                        .HasFilter("idempotency_key IS NOT NULL");
 
                     b.HasIndex("Status")
                         .HasDatabaseName("idx_saga_states_status");
@@ -375,6 +385,10 @@ namespace SubscriptionService.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("UserId")
                         .HasDatabaseName("idx_subscriptions_user_id");
+
+                    b.HasIndex(new[] { "UserId" }, "idx_subscriptions_user_id_open")
+                        .IsUnique()
+                        .HasFilter("status IN ('Active','PendingPayment')");
 
                     b.HasIndex("UserId", "Status")
                         .HasDatabaseName("idx_subscriptions_user_status");

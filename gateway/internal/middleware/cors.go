@@ -36,6 +36,7 @@ func DefaultCORSOptions(allowedOrigins []string) CORSOptions {
 			"Content-Type",
 			"X-Requested-With",
 			"X-Profile-Id",
+			"Idempotency-Key",
 		},
 		ExposedHeaders:   []string{"X-Request-Id", "X-Correlation-Id"},
 		AllowCredentials: false,

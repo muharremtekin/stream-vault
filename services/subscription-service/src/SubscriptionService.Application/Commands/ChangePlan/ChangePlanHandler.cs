@@ -46,6 +46,7 @@ public class ChangePlanHandler
             subscription.Id,
             request.NewPlanId,
             request.CardNumber,
+            request.IdempotencyKey,
             cancellationToken);
 
         var newPlan = updatedSubscription.Plan;

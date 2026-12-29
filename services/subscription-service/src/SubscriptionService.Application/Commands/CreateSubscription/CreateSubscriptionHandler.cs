@@ -30,6 +30,7 @@ public class CreateSubscriptionHandler
             request.UserId,
             request.PlanId,
             request.CardNumber,
+            request.IdempotencyKey,
             cancellationToken);
 
         return new CreateSubscriptionResult(

@@ -16,6 +16,7 @@ public class SubscriptionsControllerValidationTests
 {
     // Passes the Luhn check, so only the length rule rejects it.
     private const string ShortCardNumber = "0000000000";
+    private const string ValidCardNumber = "4242424242424242";
 
     [Fact]
     public async Task CreateSubscription_WithShortCardNumber_ReturnsBadRequest()
@@ -48,9 +49,28 @@ public class SubscriptionsControllerValidationTests
         Assert.Equal(StatusCodes.Status400BadRequest, status);
     }
 
+    [Theory]
+    [InlineData("create")]
+    [InlineData("change")]
+    public async Task Post_WithTooLongIdempotencyKey_ReturnsBadRequest(string endpoint)
+    {
+        var (status, body) = await SendAsync(
+            controller => endpoint == "create"
+                ? controller.CreateSubscription(
+                    new CreateSubscriptionRequest(Guid.NewGuid(), ValidCardNumber), CancellationToken.None)
+                : controller.ChangePlan(
+                    new ChangePlanRequest(Guid.NewGuid(), ValidCardNumber), CancellationToken.None),
+            idempotencyKey: new string('k', 129));
+
+        Assert.Equal(StatusCodes.Status400BadRequest, status);
+        // A missing handler dependency also answers 400, so check which rule rejected it.
+        Assert.Contains("Idempotency-Key must be at most", body);
+    }
+
     // No handler dependency is registered: a request that gets past validation ends in 500.
     private static async Task<(int Status, string Body)> SendAsync(
-        Func<SubscriptionsController, Task<IActionResult>> action)
+        Func<SubscriptionsController, Task<IActionResult>> action,
+        string? idempotencyKey = null)
     {
         var assembly = typeof(IPlanRepository).Assembly;
         var services = new ServiceCollection();
@@ -66,6 +86,8 @@ public class SubscriptionsControllerValidationTests
         var httpContext = new DefaultHttpContext();
         httpContext.Request.Headers["X-User-Id"] = Guid.NewGuid().ToString();
         httpContext.Response.Body = new MemoryStream();
+        if (idempotencyKey is not null)
+            httpContext.Request.Headers["Idempotency-Key"] = idempotencyKey;
 
         var controller = new SubscriptionsController(provider.GetRequiredService<IMediator>())
         {

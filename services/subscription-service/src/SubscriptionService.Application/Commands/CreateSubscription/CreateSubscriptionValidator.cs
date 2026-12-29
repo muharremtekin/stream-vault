@@ -16,5 +16,9 @@ public class CreateSubscriptionValidator : AbstractValidator<CreateSubscriptionC
             .NotEmpty().WithMessage("Card number is required.")
             .Length(13, 23).WithMessage("Card number must be between 13 and 23 characters.")
             .CreditCard().WithMessage("A valid card number is required.");
+
+        // Stored as "userId:key" in a column of 200 characters.
+        RuleFor(x => x.IdempotencyKey)
+            .MaximumLength(128).WithMessage("Idempotency-Key must be at most 128 characters.");
     }
 }

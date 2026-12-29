@@ -5,7 +5,8 @@ namespace SubscriptionService.Application.Commands.ChangePlan;
 public record ChangePlanCommand(
     Guid UserId,
     Guid NewPlanId,
-    string CardNumber
+    string CardNumber,
+    string? IdempotencyKey = null
 ) : IRequest<ChangePlanResult>;
 
 public record ChangePlanResult(
