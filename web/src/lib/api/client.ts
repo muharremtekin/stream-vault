@@ -3,6 +3,7 @@ import type { AxiosError, InternalAxiosRequestConfig } from 'axios';
 
 import { useAuthStore } from '@/lib/stores/auth-store';
 import { API_URL } from '@/lib/utils/constants';
+import { getErrorStatus } from '@/lib/utils/error';
 import type { ApiError } from '@/lib/types/common';
 
 export const apiClient = axios.create({
@@ -32,20 +33,44 @@ apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 // ---------------------------------------------------------------------------
 let pending: Promise<string> | null = null;
 
-/** Returns a new access token. On failure the session ends and the user lands on /login. */
+/**
+ * Returns a new access token. When the server refuses the refresh token, the
+ * session ends and the user lands on /login. Any other failure keeps the session.
+ */
 export function refreshSession(): Promise<string> {
-  pending ??= doRefresh().finally(() => {
+  const before = useAuthStore.getState();
+  pending ??= oneTabAtATime(() => doRefresh(before)).finally(() => {
     pending = null;
   });
   return pending;
 }
 
-async function doRefresh(): Promise<string> {
-  // Another tab may already have used this tab's token and stored the next one
+/** Two tabs that send the same refresh token at once would lose the session. */
+async function oneTabAtATime(run: () => Promise<string>): Promise<string> {
+  // Browsers offer locks on HTTPS and localhost only
+  if (!globalThis.navigator?.locks) return run();
+  return navigator.locks.request('streamvault-refresh', run);
+}
+
+type AuthSnapshot = ReturnType<typeof useAuthStore.getState>;
+
+async function doRefresh(before: AuthSnapshot): Promise<string> {
+  // Another tab may have changed the session while this one waited
   await useAuthStore.persist.rehydrate();
-  const { refreshToken } = useAuthStore.getState();
-  // False when the user signed out, or in again, while the request was running
-  const isSameSession = () => useAuthStore.getState().refreshToken === refreshToken;
+  const { user, accessToken, refreshToken } = useAuthStore.getState();
+  if (user?.id !== before.user?.id) {
+    throw new Error('Another tab changed the account');
+  }
+  if (accessToken && accessToken !== before.accessToken) {
+    return accessToken;
+  }
+
+  // False when the user signed out, or in again, while the request was running,
+  // in this tab or in another one
+  const isSameSession = async () => {
+    await useAuthStore.persist.rehydrate();
+    return useAuthStore.getState().refreshToken === refreshToken;
+  };
 
   try {
     if (!refreshToken) {
@@ -56,9 +81,9 @@ async function doRefresh(): Promise<string> {
     const { data } = await axios.post<{
       accessToken: string;
       refreshToken: string;
-    }>(`${API_URL}/api/auth/refresh`, { refreshToken });
+    }>(`${API_URL}/api/auth/refresh`, { refreshToken }, { timeout: 10_000 });
 
-    if (!isSameSession()) {
+    if (!(await isSameSession())) {
       throw new Error('The session changed during the refresh');
     }
 
@@ -66,7 +91,10 @@ async function doRefresh(): Promise<string> {
 
     return data.accessToken;
   } catch (error) {
-    if (isSameSession()) {
+    const status = getErrorStatus(error);
+    const isRefused = !refreshToken || status === 400 || status === 401;
+
+    if (isRefused && (await isSameSession())) {
       useAuthStore.getState().logout();
 
       if (typeof window !== 'undefined') {

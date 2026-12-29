@@ -25,9 +25,24 @@ function acceptRefresh() {
   });
 }
 
-function rejectRefresh() {
-  return vi.spyOn(axios, 'post').mockRejectedValue(new Error('rejected'));
+function refreshError(status?: number) {
+  const response = status && { status, data: {}, statusText: '', headers: {}, config: {} };
+  return new AxiosError('rejected', undefined, undefined, undefined, response as never);
 }
+
+function rejectRefresh(status?: number) {
+  return vi.spyOn(axios, 'post').mockRejectedValue(refreshError(status));
+}
+
+const stored = () => JSON.parse(localStorage.getItem('streamvault-auth')!).state;
+
+/** Changes the shared storage the way another tab does it. */
+function otherTabWrites(state: object) {
+  const value = { state: { ...stored(), ...state }, version: 0 };
+  localStorage.setItem('streamvault-auth', JSON.stringify(value));
+}
+
+const signedOut = { user: null, accessToken: null, refreshToken: null };
 
 beforeEach(() => {
   apiClient.defaults.adapter = adapter;
@@ -44,7 +59,7 @@ afterEach(() => {
 
 describe('refreshSession', () => {
   it('Refresh — reddedilen token — cookie silinir', async () => {
-    rejectRefresh();
+    rejectRefresh(401);
     expect(document.cookie).toContain('sv-access-token=old-access');
 
     await expect(refreshSession()).rejects.toThrow('rejected');
@@ -93,7 +108,7 @@ describe('refreshSession', () => {
     const refresh = refreshSession();
     await vi.waitFor(() => expect(axios.post).toHaveBeenCalled());
     useAuthStore.getState().setAuth(user, 'other-access', 'other-refresh');
-    reject(new Error('rejected'));
+    reject(refreshError(401));
 
     await expect(refresh).rejects.toThrow('rejected');
     expect(useAuthStore.getState().refreshToken).toBe('other-refresh');
@@ -102,13 +117,89 @@ describe('refreshSession', () => {
 
   it('Refresh — başka sekme token yenilemiş — güncel token kullanılır', async () => {
     const post = acceptRefresh();
-    const stored = JSON.parse(localStorage.getItem('streamvault-auth')!);
-    stored.state.refreshToken = 'from-other-tab';
-    localStorage.setItem('streamvault-auth', JSON.stringify(stored));
+    otherTabWrites({ refreshToken: 'from-other-tab' });
 
     await refreshSession();
 
-    expect(post).toHaveBeenCalledWith(expect.any(String), { refreshToken: 'from-other-tab' });
+    expect(post).toHaveBeenCalledWith(
+      expect.any(String),
+      { refreshToken: 'from-other-tab' },
+      expect.anything()
+    );
+  });
+
+  it.each([
+    ['istek sınırı', 429],
+    ['sunucu hatası', 502],
+    ['yanıt gelmedi', undefined],
+  ])('Refresh — %s — oturum açık kalır', async (_name, status) => {
+    rejectRefresh(status);
+
+    await expect(refreshSession()).rejects.toThrow('rejected');
+
+    expect(useAuthStore.getState().refreshToken).toBe('old-refresh');
+    expect(document.cookie).toContain('sv-access-token=old-access');
+    expect(window.location.href).toBe('');
+  });
+
+  it('Refresh — aynı token ile başka sekme önce davranmış — onun oturumu silinmez', async () => {
+    vi.spyOn(axios, 'post').mockImplementation(async () => {
+      otherTabWrites({ accessToken: 'other-access', refreshToken: 'other-refresh' });
+      throw refreshError(401);
+    });
+
+    await expect(refreshSession()).rejects.toThrow('rejected');
+
+    expect(stored().refreshToken).toBe('other-refresh');
+    expect(useAuthStore.getState().refreshToken).toBe('other-refresh');
+    expect(document.cookie).toContain('sv-access-token');
+    expect(window.location.href).toBe('');
+  });
+
+  it('Refresh — istek sürerken başka sekmede çıkış — oturum geri gelmez', async () => {
+    vi.spyOn(axios, 'post').mockImplementation(async () => {
+      otherTabWrites(signedOut);
+      return { data: { accessToken: 'new-access', refreshToken: 'new-refresh' } };
+    });
+
+    await expect(refreshSession()).rejects.toThrow();
+
+    expect(stored().refreshToken).toBeNull();
+    expect(document.cookie).not.toContain('new-access');
+  });
+
+  describe('sekmeler arası kilit', () => {
+    /** Runs `meanwhile` as the tab that holds the lock, then lets this tab in. */
+    const waitFor = (meanwhile: () => void) =>
+      vi.stubGlobal('navigator', {
+        locks: {
+          request: async (_name: string, run: () => Promise<string>) => {
+            meanwhile();
+            return run();
+          },
+        },
+      });
+
+    it('Refresh — sıra beklerken başka sekme yeniledi — ikinci istek atılmaz', async () => {
+      const post = acceptRefresh();
+      waitFor(() => otherTabWrites({ accessToken: 'other-access', refreshToken: 'other-refresh' }));
+
+      await expect(refreshSession()).resolves.toBe('other-access');
+
+      expect(post).not.toHaveBeenCalled();
+    });
+
+    it('Refresh — sıra beklerken başka hesaba geçildi — eski istek yeni hesapla gitmez', async () => {
+      const post = acceptRefresh();
+      waitFor(() =>
+        otherTabWrites({ user: { ...user, id: 'u2' }, accessToken: 'u2-access', refreshToken: 'u2' })
+      );
+
+      await expect(refreshSession()).rejects.toThrow();
+
+      expect(post).not.toHaveBeenCalled();
+      expect(stored().refreshToken).toBe('u2');
+    });
   });
 });
 
@@ -123,7 +214,7 @@ describe('apiClient 401', () => {
   });
 
   it('Refresh — paralel 401 ve reddedilen token — oturum kapanır', async () => {
-    const post = rejectRefresh();
+    const post = rejectRefresh(401);
 
     const results = await Promise.allSettled([apiClient.get('/a'), apiClient.get('/b')]);
 
