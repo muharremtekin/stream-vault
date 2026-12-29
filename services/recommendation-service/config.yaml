@@ -5,7 +5,7 @@ server:
   write_timeout: 30s
 
 consul:
-  address: "consul:8500"
+  address: "localhost:8500"
   health_check_interval: 10s
 
 postgres:
@@ -15,10 +15,10 @@ postgres:
   run_migrations: true
 
 redis:
-  url: "redis://redis:6379/4"
+  url: "redis://localhost:6379/4"
 
 rabbitmq:
-  url: "amqp://rabbitmq:5672/"
+  url: "amqp://localhost:5672/%2f"
   catalog_queue: "recommendation.catalog"
   watch_queue: "recommendation.watch"
   ratings_queue: "recommendation.ratings"
@@ -29,7 +29,7 @@ logging:
   format: "json"
 
 otel:
-  enabled: true
-  endpoint: "jaeger:4317"
+  enabled: false
+  endpoint: "localhost:4317"
   service_name: "recommendation-service"
   insecure: true

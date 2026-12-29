@@ -5,11 +5,11 @@ server:
   write_timeout: 60s
 
 consul:
-  address: "consul:8500"
+  address: "localhost:8500"
   health_check_interval: 10s
 
 minio:
-  endpoint: "minio:9000"
+  endpoint: "localhost:9000"
   access_key: ""
   secret_key: ""
   use_ssl: false
@@ -18,12 +18,12 @@ minio:
   thumbnails_bucket: "streamvault-thumbnails"
 
 redis:
-  url: "redis://redis:6379/0"
+  url: "redis://localhost:6379/0"
   progress_ttl: 2160h
   concurrent_ttl: 5m
 
 rabbitmq:
-  url: "amqp://rabbitmq:5672/"
+  url: "amqp://localhost:5672/%2f"
   exchange: "encoding"
   publish_routing_key: "job.new"
   result_queue: "encoding.results.streaming"
@@ -44,7 +44,7 @@ logging:
   format: "json"
 
 otel:
-  enabled: true
-  endpoint: "jaeger:4317"
+  enabled: false
+  endpoint: "localhost:4317"
   service_name: "streaming-service"
   insecure: true

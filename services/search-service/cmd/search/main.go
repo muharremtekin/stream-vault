@@ -66,7 +66,9 @@ func main() {
 				log.Error().Err(err).Msg("OpenTelemetry shutdown error")
 			}
 		}()
-		log.Info().Str("endpoint", cfg.OTel.Endpoint).Msg("OpenTelemetry tracing initialized")
+		if cfg.OTel.Enabled {
+			log.Info().Str("endpoint", cfg.OTel.Endpoint).Msg("OpenTelemetry tracing initialized")
+		}
 	}
 
 	log.Info().
