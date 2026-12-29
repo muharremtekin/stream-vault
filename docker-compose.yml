@@ -1,4 +1,13 @@
-version: '3.8'
+# Shared values. Host names are compose service names; secrets come from .env.
+x-rabbitmq-url: &rabbitmq-url amqp://${RABBITMQ_USER:-streamvault}:${RABBITMQ_PASS:?set RABBITMQ_PASS in .env}@rabbitmq:5672/%2f
+x-consul-address: &consul-address consul:8500
+x-consul-url: &consul-url http://consul:8500
+x-mongo-url: &mongo-url mongodb://mongo:27017
+x-minio-endpoint: &minio-endpoint minio:9000
+x-minio-access-key: &minio-access-key ${MINIO_ACCESS_KEY:?set MINIO_ACCESS_KEY in .env}
+x-minio-secret-key: &minio-secret-key ${MINIO_SECRET_KEY:?set MINIO_SECRET_KEY in .env}
+x-jwt-secret: &jwt-secret ${JWT_SECRET:?set JWT_SECRET in .env}
+x-postgres-password: &postgres-password ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
 
 services:
   # --- Infrastructure ---
@@ -8,8 +17,7 @@ services:
     environment:
       POSTGRES_DB: streamvault_users
       POSTGRES_USER: ${POSTGRES_USER:-streamvault}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    ports: ["5432:5432"]
+      POSTGRES_PASSWORD: *postgres-password
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./infrastructure/postgres/init.sh:/docker-entrypoint-initdb.d/10-streamvault-init.sh:ro
@@ -29,8 +37,7 @@ services:
     image: mongo:7
     restart: unless-stopped
     environment:
-      MONGO_INITDB_DATABASE: ${CATALOG_DATABASE_NAME:-streamvault_catalog}
-    ports: ["27017:27017"]
+      MONGO_INITDB_DATABASE: streamvault_catalog
     volumes:
       - mongo_data:/data/db
       - ./infrastructure/mongo/init-mongo.js:/docker-entrypoint-initdb.d/init-mongo.js
@@ -49,7 +56,6 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    ports: ["6379:6379"]
     volumes:
       - ./infrastructure/redis/redis.conf:/usr/local/etc/redis/redis.conf
     command: redis-server /usr/local/etc/redis/redis.conf
@@ -67,9 +73,6 @@ services:
   consul:
     image: hashicorp/consul:1.17
     restart: unless-stopped
-    ports:
-      - "8500:8500"     # UI
-      - "8600:8600/udp" # DNS
     command: agent -server -bootstrap-expect=1 -ui -client=0.0.0.0
     volumes:
       - ./infrastructure/consul/server.hcl:/consul/config/server.hcl:ro
@@ -89,12 +92,9 @@ services:
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
     restart: unless-stopped
-    ports:
-      - "5672:5672"     # AMQP
-      - "15672:15672"   # Management UI
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-streamvault}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:?set RABBITMQ_PASS in .env}
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
       - ./infrastructure/rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf
@@ -116,7 +116,7 @@ services:
         condition: service_healthy
     environment:
       RABBITMQ_USER: ${RABBITMQ_USER:-streamvault}
-      RABBITMQ_PASS: ${RABBITMQ_PASS}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:?set RABBITMQ_PASS in .env}
     configs:
       - source: rabbitmq_definitions
         target: /definitions.json
@@ -136,12 +136,9 @@ services:
   minio:
     image: minio/minio:RELEASE.2025-09-07T16-13-09Z
     restart: unless-stopped
-    ports:
-      - "9000:9000"     # API
-      - "9001:9001"     # Console
     environment:
-      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
-      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY}
+      MINIO_ROOT_USER: *minio-access-key
+      MINIO_ROOT_PASSWORD: *minio-secret-key
     volumes:
       - minio_data:/data
     command: server /data --console-address ":9001"
@@ -162,8 +159,8 @@ services:
       minio:
         condition: service_healthy
     environment:
-      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
-      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY}
+      MINIO_ROOT_USER: *minio-access-key
+      MINIO_ROOT_PASSWORD: *minio-secret-key
     volumes:
       - ./infrastructure/minio/init-buckets.sh:/init-buckets.sh
     entrypoint: ["/bin/sh", "/init-buckets.sh"]
@@ -173,10 +170,9 @@ services:
     image: docker.elastic.co/elasticsearch/elasticsearch:8.12.0
     restart: unless-stopped
     environment:
-      - discovery.type=single-node
-      - xpack.security.enabled=false
-      - "ES_JAVA_OPTS=-Xms256m -Xmx256m"
-    ports: ["9200:9200"]
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms256m -Xmx256m"
     volumes:
       - elasticsearch_data:/usr/share/elasticsearch/data
     healthcheck:
@@ -211,13 +207,19 @@ services:
     restart: unless-stopped
     ports: ["8081:8080"]
     environment:
-      - GATEWAY_JWT_SECRET=${JWT_SECRET}
-      - GATEWAY_CONSUL_ADDRESS=consul:8500
-      - GATEWAY_RATELIMIT_REDIS_URL=redis://redis:6379/0
-      - GATEWAY_OTEL_ENDPOINT=jaeger:4317
-      - GATEWAY_USER_SERVICE_URL=http://user-service:${USER_SERVICE_PORT:-8080}
-      - GATEWAY_CATALOG_SERVICE_URL=http://catalog-service:${CATALOG_SERVICE_PORT:-5100}
-      - GATEWAY_SUBSCRIPTION_SERVICE_URL=http://subscription-service:${SUBSCRIPTION_SERVICE_PORT:-5007}
+      GATEWAY_JWT_SECRET: *jwt-secret
+      GATEWAY_CONSUL_ADDRESS: *consul-address
+      GATEWAY_RATELIMIT_REDIS_URL: redis://redis:6379/0
+      GATEWAY_OTEL_ENABLED: "${TRACING_ENABLED:-false}"
+      GATEWAY_OTEL_ENDPOINT: jaeger:4317
+      GATEWAY_USER_SERVICE_URL: http://user-service:8080
+      GATEWAY_CATALOG_SERVICE_URL: http://catalog-service:5100
+      GATEWAY_STREAMING_SERVICE_URL: http://streaming-service:5003
+      GATEWAY_ENCODING_SERVICE_URL: http://encoding-service:5004
+      GATEWAY_SEARCH_SERVICE_URL: http://search-service:5005
+      GATEWAY_RECOMMENDATION_SERVICE_URL: http://recommendation-service:5006
+      GATEWAY_SUBSCRIPTION_SERVICE_URL: http://subscription-service:5007
+      GATEWAY_NOTIFICATION_SERVICE_URL: http://notification-service:5008
     depends_on:
       consul:
         condition: service_healthy
@@ -239,20 +241,14 @@ services:
     build: ./services/user-service
     restart: unless-stopped
     environment:
-      - ASPNETCORE_ENVIRONMENT=Development
-      - ASPNETCORE_URLS=http://+:${USER_SERVICE_PORT:-8080}
-      - SERVICE_PORT=${USER_SERVICE_PORT:-8080}
-      - ConnectionStrings__DefaultConnection=Host=postgres;Database=streamvault_users;Username=${POSTGRES_USER:-streamvault};Password=${POSTGRES_PASSWORD}
-      - Jwt__Secret=${JWT_SECRET}
-      - Jwt__Issuer=StreamVault.UserService
-      - Jwt__ExpiresInMinutes=${JWT_EXPIRES_IN_MINUTES:-60}
-      - Jwt__RefreshTokenExpirationDays=30
-      - Consul__Address=http://consul:8500
-      - ServiceRegistration__Name=${USER_SERVICE_NAME:-user-service}
-      - ServiceRegistration__Port=${USER_SERVICE_PORT:-8080}
-      - Service__Host=user-service
-      - RabbitMQ__ConnectionString=amqp://${RABBITMQ_USER:-streamvault}:${RABBITMQ_PASS}@rabbitmq:5672/
-      - OpenTelemetry__Endpoint=http://jaeger:4317
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__DefaultConnection: Host=postgres;Database=streamvault_users;Username=${POSTGRES_USER:-streamvault};Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      Jwt__Secret: *jwt-secret
+      Consul__Address: *consul-url
+      Service__Host: user-service
+      RabbitMQ__ConnectionString: *rabbitmq-url
+      OpenTelemetry__Enabled: "${TRACING_ENABLED:-false}"
+      OpenTelemetry__Endpoint: http://jaeger:4317
     depends_on:
       postgres:
         condition: service_healthy
@@ -263,7 +259,7 @@ services:
       rabbitmq-init:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD-SHELL", "wget --spider --quiet http://localhost:$${SERVICE_PORT}/health/live || exit 1"]
+      test: ["CMD-SHELL", "wget --spider --quiet http://localhost:8080/health/live || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -278,18 +274,13 @@ services:
     build: ./services/catalog-service
     restart: unless-stopped
     environment:
-      - ASPNETCORE_ENVIRONMENT=Development
-      - ASPNETCORE_URLS=http://+:${CATALOG_SERVICE_PORT:-5100}
-      - SERVICE_PORT=${CATALOG_SERVICE_PORT:-5100}
-      - MongoDB__ConnectionString=mongodb://mongo:27017
-      - MongoDB__DatabaseName=${CATALOG_DATABASE_NAME:-streamvault_catalog}
-      - Consul__Address=http://consul:8500
-      - ServiceRegistration__Name=${CATALOG_SERVICE_NAME:-catalog-service}
-      - ServiceRegistration__Port=${CATALOG_SERVICE_PORT:-5100}
-      - Service__Host=catalog-service
-      - RabbitMQ__ConnectionString=amqp://${RABBITMQ_USER:-streamvault}:${RABBITMQ_PASS}@rabbitmq:5672/
-      - RabbitMQ__QueueName=encoding.results.catalog
-      - OpenTelemetry__Endpoint=http://jaeger:4317
+      ASPNETCORE_URLS: http://+:5100
+      MongoDB__ConnectionString: *mongo-url
+      Consul__Address: *consul-url
+      Service__Host: catalog-service
+      RabbitMQ__ConnectionString: *rabbitmq-url
+      OpenTelemetry__Enabled: "${TRACING_ENABLED:-false}"
+      OpenTelemetry__Endpoint: http://jaeger:4317
     depends_on:
       mongo:
         condition: service_healthy
@@ -300,7 +291,7 @@ services:
       rabbitmq-init:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD-SHELL", "wget --spider --quiet http://localhost:$${SERVICE_PORT}/health/live || exit 1"]
+      test: ["CMD-SHELL", "wget --spider --quiet http://localhost:5100/health/live || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -317,13 +308,14 @@ services:
       dockerfile: services/streaming-service/Dockerfile
     restart: unless-stopped
     environment:
-      - STREAMING_CONSUL_ADDRESS=consul:8500
-      - STREAMING_MINIO_ENDPOINT=minio:9000
-      - STREAMING_MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}
-      - STREAMING_MINIO_SECRET_KEY=${MINIO_SECRET_KEY}
-      - STREAMING_REDIS_URL=redis://redis:6379/0
-      - STREAMING_RABBITMQ_URL=amqp://${RABBITMQ_USER:-streamvault}:${RABBITMQ_PASS}@rabbitmq:5672/
-      - STREAMING_OTEL_ENDPOINT=jaeger:4317
+      STREAMING_CONSUL_ADDRESS: *consul-address
+      STREAMING_MINIO_ENDPOINT: *minio-endpoint
+      STREAMING_MINIO_ACCESS_KEY: *minio-access-key
+      STREAMING_MINIO_SECRET_KEY: *minio-secret-key
+      STREAMING_REDIS_URL: redis://redis:6379/0
+      STREAMING_RABBITMQ_URL: *rabbitmq-url
+      STREAMING_OTEL_ENABLED: "${TRACING_ENABLED:-false}"
+      STREAMING_OTEL_ENDPOINT: jaeger:4317
     depends_on:
       minio:
         condition: service_healthy
@@ -355,15 +347,15 @@ services:
       dockerfile: services/encoding-service/Dockerfile
     restart: unless-stopped
     environment:
-      - ENCODING_CONSUL__ADDRESS=consul:8500
-      - ENCODING_MINIO__ENDPOINT=minio:9000
-      - ENCODING_MINIO__ACCESS_KEY=${MINIO_ACCESS_KEY}
-      - ENCODING_MINIO__SECRET_KEY=${MINIO_SECRET_KEY}
-      - ENCODING_RABBITMQ__URL=amqp://${RABBITMQ_USER:-streamvault}:${RABBITMQ_PASS}@rabbitmq:5672/%2f
-      - ENCODING_RABBITMQ__MAX_RETRIES=${ENCODING_MAX_RETRIES:-3}
-      - ENCODING_REDIS__URL=redis://redis:6379/1
-      - ENCODING_ENCODING__MAX_CONCURRENT_JOBS=${ENCODING_MAX_CONCURRENT_JOBS:-2}
-      - ENCODING_TELEMETRY__ENDPOINT=http://jaeger:4318
+      ENCODING_CONSUL__ADDRESS: *consul-address
+      ENCODING_MINIO__ENDPOINT: *minio-endpoint
+      ENCODING_MINIO__ACCESS_KEY: *minio-access-key
+      ENCODING_MINIO__SECRET_KEY: *minio-secret-key
+      ENCODING_RABBITMQ__URL: *rabbitmq-url
+      ENCODING_REDIS__URL: redis://redis:6379/1
+      ENCODING_ENCODING__MAX_CONCURRENT_JOBS: "${ENCODING_MAX_CONCURRENT_JOBS:-2}"
+      ENCODING_TELEMETRY__ENABLED: "${TRACING_ENABLED:-false}"
+      ENCODING_TELEMETRY__ENDPOINT: http://jaeger:4318
     depends_on:
       minio:
         condition: service_healthy
@@ -395,11 +387,12 @@ services:
     build: ./services/search-service
     restart: unless-stopped
     environment:
-      - SEARCH_ELASTICSEARCH_URL=http://elasticsearch:9200
-      - SEARCH_RABBITMQ_URL=amqp://${RABBITMQ_USER:-streamvault}:${RABBITMQ_PASS}@rabbitmq:5672/
-      - SEARCH_REDIS_URL=redis://redis:6379/3
-      - SEARCH_CONSUL_ADDRESS=consul:8500
-      - SEARCH_OTEL_ENDPOINT=jaeger:4317
+      SEARCH_ELASTICSEARCH_URL: http://elasticsearch:9200
+      SEARCH_RABBITMQ_URL: *rabbitmq-url
+      SEARCH_REDIS_URL: redis://redis:6379/3
+      SEARCH_CONSUL_ADDRESS: *consul-address
+      SEARCH_OTEL_ENABLED: "${TRACING_ENABLED:-false}"
+      SEARCH_OTEL_ENDPOINT: jaeger:4317
     depends_on:
       elasticsearch:
         condition: service_healthy
@@ -431,11 +424,12 @@ services:
     build: ./services/recommendation-service
     restart: unless-stopped
     environment:
-      - RECOMMENDATION_POSTGRES_URL=postgres://${POSTGRES_USER:-streamvault}:${POSTGRES_PASSWORD}@postgres:5432/streamvault_recommendations
-      - RECOMMENDATION_RABBITMQ_URL=amqp://${RABBITMQ_USER:-streamvault}:${RABBITMQ_PASS}@rabbitmq:5672/
-      - RECOMMENDATION_REDIS_URL=redis://redis:6379/4
-      - RECOMMENDATION_CONSUL_ADDRESS=consul:8500
-      - RECOMMENDATION_OTEL_ENDPOINT=jaeger:4317
+      RECOMMENDATION_POSTGRES_URL: postgres://${POSTGRES_USER:-streamvault}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/streamvault_recommendations
+      RECOMMENDATION_RABBITMQ_URL: *rabbitmq-url
+      RECOMMENDATION_REDIS_URL: redis://redis:6379/4
+      RECOMMENDATION_CONSUL_ADDRESS: *consul-address
+      RECOMMENDATION_OTEL_ENABLED: "${TRACING_ENABLED:-false}"
+      RECOMMENDATION_OTEL_ENDPOINT: jaeger:4317
     depends_on:
       postgres:
         condition: service_healthy
@@ -463,16 +457,13 @@ services:
     build: ./services/subscription-service
     restart: unless-stopped
     environment:
-      - ASPNETCORE_ENVIRONMENT=Development
-      - ASPNETCORE_URLS=http://+:${SUBSCRIPTION_SERVICE_PORT:-5007}
-      - SERVICE_PORT=${SUBSCRIPTION_SERVICE_PORT:-5007}
-      - ConnectionStrings__DefaultConnection=Host=postgres;Database=streamvault_subscriptions;Username=${POSTGRES_USER:-streamvault};Password=${POSTGRES_PASSWORD}
-      - RabbitMQ__ConnectionString=amqp://${RABBITMQ_USER:-streamvault}:${RABBITMQ_PASS}@rabbitmq:5672/
-      - Consul__Address=http://consul:8500
-      - ServiceRegistration__Name=${SUBSCRIPTION_SERVICE_NAME:-subscription-service}
-      - ServiceRegistration__Port=${SUBSCRIPTION_SERVICE_PORT:-5007}
-      - Service__Host=subscription-service
-      - OpenTelemetry__Endpoint=http://jaeger:4317
+      ASPNETCORE_URLS: http://+:5007
+      ConnectionStrings__DefaultConnection: Host=postgres;Database=streamvault_subscriptions;Username=${POSTGRES_USER:-streamvault};Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      RabbitMQ__ConnectionString: *rabbitmq-url
+      Consul__Address: *consul-url
+      Service__Host: subscription-service
+      OpenTelemetry__Enabled: "${TRACING_ENABLED:-false}"
+      OpenTelemetry__Endpoint: http://jaeger:4317
     depends_on:
       postgres:
         condition: service_healthy
@@ -483,7 +474,7 @@ services:
       consul:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget --spider --quiet http://localhost:$${SERVICE_PORT}/health/live || exit 1"]
+      test: ["CMD-SHELL", "wget --spider --quiet http://localhost:5007/health/live || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -498,12 +489,14 @@ services:
     build: ./services/notification-service
     restart: unless-stopped
     environment:
-      - NOTIFICATION_MONGODB_URI=mongodb://mongo:27017
-      - NOTIFICATION_MONGODB_DATABASE=streamvault_notifications
-      - NOTIFICATION_RABBITMQ_URL=amqp://${RABBITMQ_USER:-streamvault}:${RABBITMQ_PASS}@rabbitmq:5672/
-      - NOTIFICATION_CONSUL_ADDRESS=consul:8500
-      - NOTIFICATION_JWT_SECRET=${JWT_SECRET}
-      - NOTIFICATION_OTEL_ENDPOINT=jaeger:4317
+      NOTIFICATION_MONGODB_URI: *mongo-url
+      NOTIFICATION_RABBITMQ_URL: *rabbitmq-url
+      NOTIFICATION_CONSUL_ADDRESS: *consul-address
+      NOTIFICATION_JWT_SECRET: *jwt-secret
+      NOTIFICATION_SMTP_HOST: mailpit
+      NOTIFICATION_SMTP_PORT: "1025"
+      NOTIFICATION_OTEL_ENABLED: "${TRACING_ENABLED:-false}"
+      NOTIFICATION_OTEL_ENDPOINT: jaeger:4317
     depends_on:
       mongo:
         condition: service_healthy
@@ -525,6 +518,22 @@ services:
           cpus: "0.25"
           memory: 256M
 
+  # --- Mail ---
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+
   # --- Frontend ---
   web:
     build:
@@ -534,9 +543,6 @@ services:
         NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:-ws://localhost:8081}
     restart: unless-stopped
     ports: ["3001:3001"]
-    environment:
-      - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-http://localhost:8081}
-      - NEXT_PUBLIC_WS_URL=${NEXT_PUBLIC_WS_URL:-ws://localhost:8081}
     depends_on:
       gateway:
         condition: service_healthy
@@ -557,16 +563,12 @@ services:
   jaeger:
     image: jaegertracing/all-in-one:1.54
     restart: unless-stopped
-    ports:
-      - "16686:16686"   # UI
-      - "4317:4317"     # OTLP gRPC
-      - "4318:4318"     # OTLP HTTP
     environment:
-      - COLLECTOR_OTLP_ENABLED=true
-      - SPAN_STORAGE_TYPE=badger
-      - BADGER_EPHEMERAL=true
-      - BADGER_DIRECTORY_VALUE=/badger/data
-      - BADGER_DIRECTORY_KEY=/badger/key
+      COLLECTOR_OTLP_ENABLED: "true"
+      SPAN_STORAGE_TYPE: badger
+      BADGER_EPHEMERAL: "true"
+      BADGER_DIRECTORY_VALUE: /badger/data
+      BADGER_DIRECTORY_KEY: /badger/key
     volumes:
       - ./observability/jaeger/jaeger-config.yml:/etc/jaeger/config.yml:ro
     healthcheck:
@@ -593,8 +595,6 @@ services:
       - '--web.enable-lifecycle'
       - '--web.console.libraries=/etc/prometheus/console_libraries'
       - '--web.console.templates=/etc/prometheus/consoles'
-    ports:
-      - "9090:9090"
     volumes:
       - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
@@ -616,8 +616,6 @@ services:
     image: grafana/loki:3.0.0
     restart: unless-stopped
     command: -config.file=/etc/loki/loki-config.yml
-    ports:
-      - "3100:3100"
     volumes:
       - ./observability/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
       - loki_data:/loki
@@ -663,11 +661,11 @@ services:
   grafana:
     image: grafana/grafana:10.3.0
     restart: unless-stopped
-    ports:
-      - "3000:3000"
     environment:
-      - GF_SECURITY_ADMIN_USER=admin
-      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-streamvault}
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_SMTP_ENABLED: "true"
+      GF_SMTP_HOST: mailpit:1025
     volumes:
       - ./observability/grafana/grafana.ini:/etc/grafana/grafana.ini:ro
       - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
