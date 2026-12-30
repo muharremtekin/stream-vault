@@ -59,6 +59,15 @@ Plan yazılırken gerçekten denenenler:
 
 Denenmeyenler: container'lar ayağa kaldırılmadı, Rust testleri çalıştırılmadı (yerelde `cargo` yok), aşağıdaki kod örnekleri derlenmedi.
 
+**Mac geçişi (30 Aralık 2026):** `chore/apple-silicon` dalında. Go image'ları derleyen makinenin işlemcisine göre çıkıyor, script'ler macOS'taki bash 3.2 ve `sh` ile uyumlu hale getirildi. Windows'ta denenenler: beş Go servisi `linux/arm64` için derlendi, iki script sahte sunucuyla çalıştırıldı, public image'ların `arm64` sürümü olduğu registry'den doğrulandı. Mac'te henüz hiçbir şey çalıştırılmadı; ilk açılış, Rust, .NET ve web derlemeleri orada denenecek.
+
+Tarama sırasında bulunan, Mac ile ilgisi olmayan ve henüz düzeltilmeyenler:
+
+- [ ] `services/encoding-service/Makefile`: `docker-build` yanlış build context veriyor, ilk `COPY`'de durur. Son argüman `.` olmalı.
+- [ ] `web/README.md`: adres `localhost:3000` yazıyor, doğrusu `3001`.
+- [ ] `observability/loki/loki-config.yml`: `retention_enabled: true` ama `retention_period` yok, log'lar hiç silinmiyor.
+- [ ] `.claude/settings.local.json` git'te duruyor, içinde süresi dolmuş bir JWT var. Kişisel dosya, git'ten çıkarılmalı.
+
 ### 0.4 Aynı dosyaya dokunan görevler
 
 Bu görevleri paralel dallarda yürütmeyin:
@@ -926,7 +935,7 @@ builder.HasIndex(s => s.UserId, "idx_subscriptions_user_id_open")
 
 Bugün hiçbir catalog event'i tüketilemiyor: payload iki kez JSON'a çevriliyor. Ayrıca encode sonucu catalog'a hiç yazılmıyor.
 
-**Durum (30 Aralık 2026):** 4.1 - 4.3 ve 4.5 - 4.11'in kodu `fix/platform/events` dalında (4.4 daha önce bitmişti). Birim testleri geçti: user 79, catalog 110, subscription 115, encoding 47, web ve dört Go servisi. Docker'da ayrı ve boş bir compose projesinde denendi. Mevcut volume'lar bu sürümle henüz açılmadı.
+**Durum (30 Aralık 2026):** 4.1 - 4.3 ve 4.5 - 4.11'in kodu `fix/platform/events` dalında (4.4 daha önce bitmişti). Birim testleri geçti: user 79, catalog 110, subscription 115, encoding 47, web ve dört Go servisi. Docker'da ayrı ve boş bir compose projesinde denendi. Eski makinedeki volume'lar bu sürümle açılmadı ve açılmayacak: proje Mac'e geçiyor, orada boş veriyle başlanıyor ([mac-setup.md](../mac-setup.md)).
 
 Docker'da denenenler:
 
@@ -944,9 +953,9 @@ Denemede bulunan ve düzeltilen:
 - Arama servisi boş sonuçları da 5 dakika saklıyordu. Dizine düşmeden önce aranan film bu süre boyunca bulunamıyordu. Boş sonuç artık saklanmıyor.
 - `scripts/test-e2e.sh` film adını 20 karakterde kesip arıyordu, kelime ortadan bölününce sonuç çıkmıyordu.
 
-Mevcut verinin olduğu makinede bir kez yapılacak:
+Yeni makinede ilk açılıştan sonra bir kez yapılacak:
 
-- [ ] `scripts/seed-search-index.sh`, `scripts/republish-catalog.sh` ve eski DLQ mesajlarının temizliği (4.3).
+- [ ] `scripts/seed-search-index.sh` ve `scripts/republish-catalog.sh` (4.3). Eski DLQ mesajları taşınmadığı için temizlik gerekmiyor.
 
 Bilinen sınırlar:
 
