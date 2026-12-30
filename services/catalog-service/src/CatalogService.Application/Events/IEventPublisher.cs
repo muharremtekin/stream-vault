@@ -2,6 +2,6 @@ namespace CatalogService.Application.Events;
 
 public interface IEventPublisher
 {
-    Task PublishAsync<T>(string routingKey, T message, CancellationToken cancellationToken = default)
-        where T : class;
+    /// <param name="payload">The message body as JSON, sent as it is.</param>
+    Task PublishAsync(string routingKey, string payload, CancellationToken cancellationToken = default);
 }

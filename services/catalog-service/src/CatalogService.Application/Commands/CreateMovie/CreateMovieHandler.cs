@@ -1,4 +1,4 @@
-using System.Text.Json;
+using CatalogService.Application.Events;
 using CatalogService.Application.Interfaces;
 using CatalogService.Domain.Entities;
 using CatalogService.Domain.Enums;
@@ -44,29 +44,24 @@ public class CreateMovieHandler : IRequestHandler<CreateMovieCommand, string>
 
         await _movieRepository.AddAsync(movie, cancellationToken);
 
-        var outboxMessage = new OutboxMessage
+        var outboxMessage = CatalogEvents.Created(new
         {
-            EventType = "content.created",
-            Payload = JsonSerializer.Serialize(new
-            {
-                eventId = Guid.NewGuid().ToString(),
-                eventType = "content.created",
-                timestamp = DateTime.UtcNow.ToString("O"),
-                source = "catalog-service",
-                correlationId = Guid.NewGuid().ToString(),
-                data = new
-                {
-                    contentId = movie.Id,
-                    contentType = "movie",
-                    title = movie.Title,
-                    genres = movie.Genres,
-                    releaseYear = movie.ReleaseYear,
-                    director = movie.Director,
-                    tags = movie.Tags
-                }
-            }),
-            CreatedAt = DateTime.UtcNow
-        };
+            contentId = movie.Id,
+            contentType = "movie",
+            title = movie.Title ?? string.Empty,
+            originalTitle = movie.OriginalTitle ?? string.Empty,
+            description = movie.Description ?? string.Empty,
+            genres = movie.Genres ?? [],
+            tags = movie.Tags ?? [],
+            castNames = movie.Cast.Select(c => c.Name),
+            director = movie.Director ?? string.Empty,
+            creator = string.Empty,
+            releaseYear = movie.ReleaseYear,
+            maturityRating = movie.MaturityRating.ToString(),
+            thumbnailUrl = movie.ThumbnailUrl ?? string.Empty,
+            bannerUrl = movie.BannerUrl ?? string.Empty,
+            durationSeconds = request.DurationMinutes * 60
+        });
 
         await _outboxRepository.AddAsync(outboxMessage, cancellationToken);
 

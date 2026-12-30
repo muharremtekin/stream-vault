@@ -1,7 +1,6 @@
-using System.Text.Json;
 using System.Text.RegularExpressions;
+using CatalogService.Application.Events;
 using CatalogService.Application.Interfaces;
-using CatalogService.Domain.Entities;
 using CatalogService.Domain.Enums;
 using MediatR;
 using Microsoft.Extensions.Logging;
@@ -64,26 +63,13 @@ public partial class UpdateVideoStatusHandler : IRequestHandler<UpdateVideoStatu
 
         await _movieRepository.UpdateAsync(movie, cancellationToken);
 
-        var outboxMessage = new OutboxMessage
+        var outboxMessage = CatalogEvents.Updated(new
         {
-            EventType = "content.updated",
-            Payload = JsonSerializer.Serialize(new
-            {
-                eventId = Guid.NewGuid().ToString(),
-                eventType = "content.updated",
-                timestamp = DateTime.UtcNow.ToString("O"),
-                source = "catalog-service",
-                correlationId = Guid.NewGuid().ToString(),
-                data = new
-                {
-                    contentId = movie.Id,
-                    contentType = "movie",
-                    videoStatus = request.VideoStatus.ToString(),
-                    updatedAt = movie.UpdatedAt.ToString("O")
-                }
-            }),
-            CreatedAt = DateTime.UtcNow
-        };
+            contentId = movie.Id,
+            contentType = "movie",
+            videoStatus = request.VideoStatus.ToString(),
+            updatedAt = movie.UpdatedAt.ToString("O")
+        });
 
         await _outboxRepository.AddAsync(outboxMessage, cancellationToken);
 
@@ -140,29 +126,16 @@ public partial class UpdateVideoStatusHandler : IRequestHandler<UpdateVideoStatu
 
         await _seriesRepository.UpdateAsync(series, cancellationToken);
 
-        var outboxMessage = new OutboxMessage
+        var outboxMessage = CatalogEvents.Updated(new
         {
-            EventType = "content.updated",
-            Payload = JsonSerializer.Serialize(new
-            {
-                eventId = Guid.NewGuid().ToString(),
-                eventType = "content.updated",
-                timestamp = DateTime.UtcNow.ToString("O"),
-                source = "catalog-service",
-                correlationId = Guid.NewGuid().ToString(),
-                data = new
-                {
-                    contentId = request.ContentId,
-                    seriesId,
-                    contentType = "episode",
-                    seasonNumber,
-                    episodeNumber,
-                    videoStatus = request.VideoStatus.ToString(),
-                    updatedAt = series.UpdatedAt.ToString("O")
-                }
-            }),
-            CreatedAt = DateTime.UtcNow
-        };
+            contentId = request.ContentId,
+            seriesId,
+            contentType = "episode",
+            seasonNumber,
+            episodeNumber,
+            videoStatus = request.VideoStatus.ToString(),
+            updatedAt = series.UpdatedAt.ToString("O")
+        });
 
         await _outboxRepository.AddAsync(outboxMessage, cancellationToken);
 

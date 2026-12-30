@@ -1,4 +1,4 @@
-using System.Text.Json;
+using CatalogService.Application.Events;
 using CatalogService.Application.Interfaces;
 using CatalogService.Domain.Entities;
 using CatalogService.Domain.ValueObjects;
@@ -45,27 +45,16 @@ public class AddEpisodeHandler : IRequestHandler<AddEpisodeCommand, bool>
 
         await _seriesRepository.UpdateAsync(series, cancellationToken);
 
-        var outboxMessage = new OutboxMessage
+        var outboxMessage = CatalogEvents.Updated(new
         {
-            EventType = "content.updated",
-            Payload = JsonSerializer.Serialize(new
-            {
-                eventId = Guid.NewGuid().ToString(),
-                eventType = "content.updated",
-                timestamp = DateTime.UtcNow.ToString("O"),
-                source = "catalog-service",
-                correlationId = Guid.NewGuid().ToString(),
-                data = new
-                {
-                    contentId = series.Id,
-                    contentType = "series",
-                    seasonNumber = request.SeasonNumber,
-                    episodeNumber = request.EpisodeNumber,
-                    updatedAt = series.UpdatedAt.ToString("O")
-                }
-            }),
-            CreatedAt = DateTime.UtcNow
-        };
+            contentId = series.Id,
+            contentType = "series",
+            seasonNumber = request.SeasonNumber,
+            episodeNumber = request.EpisodeNumber,
+            seasonCount = series.Seasons.Count,
+            episodeCount = series.Seasons.Sum(s => s.Episodes.Count),
+            updatedAt = series.UpdatedAt.ToString("O")
+        });
 
         await _outboxRepository.AddAsync(outboxMessage, cancellationToken);
 
