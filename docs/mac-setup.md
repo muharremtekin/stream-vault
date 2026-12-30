@@ -80,4 +80,4 @@ Then open http://localhost:3001 and sign in as `premium@streamvault.com`. `./scr
 
 ## Running a service without Docker
 
-See [Running a Service on the Host](../README.md#running-a-service-on-the-host). Two Homebrew packages need care: the current .NET SDK does not run these .NET 8 projects, so install `dotnet@8`, and it is not on `PATH` until you add it. `scripts/generate-proto.sh` is not a setup step: run it only after changing a `.proto` file.
+See [Running a Service on the Host](../README.md#running-a-service-on-the-host). Two Homebrew packages need care: the current .NET SDK does not run these .NET 10 projects, so install `dotnet@10`, and it is not on `PATH` until you add it. `scripts/generate-proto.sh` is not a setup step: run it only after changing a `.proto` file.

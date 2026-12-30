@@ -65,12 +65,12 @@ Denenmeyenler: container'lar ayağa kaldırılmadı, Rust testleri çalıştır�
 
 - [x] `infrastructure/postgres/init.sh`: çalıştırma izni yoktu. macOS'ta ilk kurulum `Permission denied` ile yarıda kalıyor, `streamvault_recommendations` oluşmuyor ve `recommendation-service` sürekli yeniden başlıyordu. Dosya artık `755`; boş bir Postgres'te üç veritabanı da oluştu.
 
-Tarama sırasında bulunan, Mac ile ilgisi olmayan ve henüz düzeltilmeyenler:
+Tarama sırasında bulunan, Mac ile ilgisi olmayan ve F aşamasında düzeltilenler:
 
-- [ ] `services/encoding-service/Makefile`: `docker-build` yanlış build context veriyor, ilk `COPY`'de durur. Son argüman `.` olmalı.
-- [ ] `web/README.md`: adres `localhost:3000` yazıyor, doğrusu `3001`.
-- [ ] `observability/loki/loki-config.yml`: `retention_enabled: true` ama `retention_period` yok, log'lar hiç silinmiyor.
-- [ ] `.claude/settings.local.json` git'te duruyor, içinde süresi dolmuş bir JWT var. Kişisel dosya, git'ten çıkarılmalı.
+- [x] `services/encoding-service/Makefile`: `docker-build` yanlış build context veriyor, ilk `COPY`'de durur. Son argüman `.` olmalı.
+- [x] `web/README.md`: adres `localhost:3000` yazıyor, doğrusu `3001`.
+- [x] `observability/loki/loki-config.yml`: `retention_enabled: true` ama `retention_period` yok, log'lar hiç silinmiyor.
+- [x] `.claude/settings.local.json` git'te duruyor, içinde süresi dolmuş bir JWT var. Kişisel dosya, git'ten çıkarılmalı.
 
 ### 0.4 Aynı dosyaya dokunan görevler
 
@@ -470,7 +470,6 @@ Bulunan ve açık kalan:
 
 **Yapılacaklar**
 - [ ] `.github/workflows/ci.yml` (yeni), aşağıdaki içerikle.
-- [ ] .NET ve Node sürümlerini 5.13'te seçilen değerlerle yaz. Aşağıdaki örnek bugünkü sürümleri gösteriyor.
 - [ ] Rust testleri hiç çalıştırılmadı. İlk koşuda kırılan olursa aynı PR'da düzelt.
 
 ```yaml
@@ -507,7 +506,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v5
-        with: { dotnet-version: 8.0.x }
+        with: { dotnet-version: 10.0.x }
       - run: dotnet test *.sln
         working-directory: services/${{ matrix.service }}
   rust:
@@ -527,7 +526,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v6
-        with: { node-version: 20, cache: npm, cache-dependency-path: web/package-lock.json }
+        with: { node-version: 24, cache: npm, cache-dependency-path: web/package-lock.json }
       - run: npm ci
       - run: npm run lint
       - run: npm test
@@ -571,12 +570,15 @@ jobs:
 **Sorun:** Sürümler `8.0.*` gibi yüzen. subscription UnitTests'te EF Core Relational 8.0.11 ile 8.0.34 çakışıyor (MSB3277).
 
 **Yapılacaklar**
-- [ ] `services/{user,catalog,subscription}-service/**/*.csproj`: `*` içeren her sürümü `dotnet list package --include-transitive` çıktısındaki çözülen sürümle değiştir. Ortak props dosyası açma (Kural 2.1).
-- [ ] `services/subscription-service/src/SubscriptionService.Infrastructure/SubscriptionService.Infrastructure.csproj:11`: `Microsoft.EntityFrameworkCore.Relational` referansını EF Core ile aynı sürümde açıkça ekle.
+- [x] `services/{user,catalog,subscription}-service/**/*.csproj`: `*` içeren her sürümü `dotnet list package --include-transitive` çıktısındaki çözülen sürümle değiştir. Ortak props dosyası açma (Kural 2.1).
+- [x] `services/subscription-service/src/SubscriptionService.Infrastructure/SubscriptionService.Infrastructure.csproj:11`: `Microsoft.EntityFrameworkCore.Relational` referansını EF Core ile aynı sürümde açıkça ekle.
 
 **Test:** Üç solution için `dotnet test`.
 
 **Kabul:** MSB3277 yok. csproj dosyalarında `*` sürüm yok.
+
+**Yapılırken değişenler**
+- Sürümler önce .NET 8'de çözülen değerlere sabitlendi, sonra 5.13'te yükseltildi. İkisi ayrı commit.
 
 ### 2.5 Refresh başarısız olunca oluşan yönlendirme döngüsü
 
@@ -1265,6 +1267,19 @@ Sıra: 5.1-5.10 hata düzeltmeleri, sonra Consul (5.11) ve izleme temizliği (5.
 
 Denenmeyenler: 10 GB'a yakın gerçek bir yükleme, RabbitMQ'nun bellek alarmı (yalnız ayrı bir container'da denendi), tarayıcıda WebSocket bildirimi (5.8 yalnız birim testiyle), 4 saatlik ffmpeg sınırı (kısa süreyle birim testinde).
 
+**Durum (30 Aralık 2026):** 5.11 - 5.13 ve 2.4'ün kodu `chore/platform/consul-monitoring-runtimes` dalında. Testler geçti: gateway ve dört Go servisi, catalog 133, user 90, subscription 126, encoding 83, web 103. Web lint 0 hata, `tsc` temiz. On imaj yeni sürümlerle derlendi, mevcut veriyle açıldı ve kayıt sayıları değişmedi. Beş script geçti: `test-e2e.sh` 40/40, `test-search.sh` 32/32, `test-subscription.sh` 46/46, `upload-test-video.sh`, `test-streaming.sh` 23/23.
+
+Çalışan sistemde denenenler:
+
+- [x] Kaydı silinen servis en geç 5 saniye sonra 502 veriyor (search ve encoding 503 `degraded`), servis yeniden başlayınca düzeliyor (5.11).
+- [x] Consul kapanıp açılırken bütün istekler 200. 18 container aynı anda başlatılınca sekiz servis de kendiliğinden kaydoldu (5.11).
+- [x] catalog-service durunca iki dakikada "Service Down" e-postası Mailpit'e düştü, hiçbir alarm `Error` olmadı. MongoDB kapalıyken dönen 500'ler panellere hata olarak yansıdı. `TRACING_ENABLED=true` ile dokuz servisin trace'i geldi (5.12).
+- [x] ffmpeg 9.1 ile yükleme, bozuk video ve encode sırasında durdurma denemeleri geçti (5.13).
+- [x] Tarayıcıda giriş, sayfalar, oynatma ve kaldığı yerden devam, oynarken oturum yenileme, abonelik ve plan değişikliği, yönetim ekranından ilerleme çubuklu yükleme (5.13).
+- [x] `run-local.sh gateway` sekiz servise ulaştı. macOS'ta eski Xcode ile `go run` bağlayıcı hatası veriyordu; script artık `CGO_ENABLED=0` kullanıyor (5.11).
+
+Denenmeyenler: Promtail (imajı Docker Hub limiti yüzünden indirilemedi), Loki'nin 7 gün sonra gerçekten sildiği, Intel/AMD makinede derleme.
+
 ### 5.1 RabbitMQ bağlantısı kopunca yeniden bağlan
 
 **Boyut:** M · **Dal:** `fix/messaging/amqp-reconnect` · **Bağımlılık:** yok
@@ -1505,13 +1520,21 @@ func (c *Conn) Channel() (*amqp.Channel, error) {
 **Sorun:** Statik URL her zaman kazanıyor (`gateway/internal/discovery/resolver.go:44`) ve sekiz servisin URL'i dolu (`gateway/config.yaml:19-43`). Consul kaydı yönlendirmede hiç kullanılmıyor.
 
 **Yapılacaklar**
-- [ ] Kayıtlardaki health check `/health/ready` yerine `/health/live` olsun. Bugün 60s hazır olmayan servis kayıttan siliniyor ve bir daha kaydolmuyor (ör. `services/search-service/internal/discovery/consul.go:45-48`). Yerler: dört Go `internal/discovery/consul.go`, `services/encoding-service/src/consul.rs:67`, üç .NET servisinde `src/*.Infrastructure/Discovery/ConsulRegistrationSettings.cs:7` ve `tests/*.UnitTests/Configuration/ConsulRegistrationSettingsTests.cs:24`.
-- [ ] `gateway/config.yaml`: `services` girdileri ve `health_path` kalsın (`gateway/internal/health/handler.go` bunları geziyor), `url: ""` olsun. Boş URL zaten atlanıyor (`resolver.go:28`). 1.2'nin eklediği "her `url` dolu" kontrolünü `validate`'ten sil.
-- [ ] 1.1'in compose'a yazdığı sekiz `GATEWAY_<AD>_SERVICE_URL` satırını sil (bugünkü `docker-compose.yml:218-220` dahil). Env override yalnız host'ta çalıştırma için kalır: Consul'daki adresler host'tan çözülmediği için `scripts/run-local.sh` (1.9) gateway için sekizini de versin.
+- [x] Kayıtlardaki health check `/health/ready` yerine `/health/live` olsun. Bugün 60s hazır olmayan servis kayıttan siliniyor ve bir daha kaydolmuyor (ör. `services/search-service/internal/discovery/consul.go:45-48`). Yerler: dört Go `internal/discovery/consul.go`, `services/encoding-service/src/consul.rs:67`, üç .NET servisinde `src/*.Infrastructure/Discovery/ConsulRegistrationSettings.cs:7` ve `tests/*.UnitTests/Configuration/ConsulRegistrationSettingsTests.cs:24`.
+- [x] `gateway/config.yaml`: `services` girdileri ve `health_path` kalsın (`gateway/internal/health/handler.go` bunları geziyor), `url: ""` olsun. Boş URL zaten atlanıyor (`resolver.go:28`). 1.2'nin eklediği "her `url` dolu" kontrolünü `validate`'ten sil.
+- [x] 1.1'in compose'a yazdığı sekiz `GATEWAY_<AD>_SERVICE_URL` satırını sil (bugünkü `docker-compose.yml:218-220` dahil). Env override yalnız host'ta çalıştırma için kalır: Consul'daki adresler host'tan çözülmediği için `scripts/run-local.sh` (1.9) gateway için sekizini de versin.
 
 **Test:** `Resolve_WithoutStaticURL_UsesConsul`, `Resolve_WithOverride_SkipsConsul`; `gateway/internal/config/config_test.go`'da 1.2'nin URL testlerini güncelle.
 
 **Kabul:** Servis Consul'dan deregister edilince (`PUT /v1/agent/service/deregister/<ad>`) gateway 502 verir, servis yeniden başlayınca düzelir. (Stack açılışında ilk health check'e kadar kısa süreli 502 normaldir.)
+
+**Yapılırken değişenler**
+- Consul'daki kimlik artık servis adı. .NET servisleri her açılışta rastgele bir ek kullanıyordu ve `deregister/<ad>` onları bulamıyordu.
+- Kayıt arka planda yapılır ve Consul kabul edene kadar 5 saniyede bir yeniden denenir. Eskiden Consul geç açılırsa servis hiç kaydolmuyordu: bu iş başlamadan önce çalışan sistemde sekiz servisten yalnız catalog kayıtlıydı.
+- `DeregisterCriticalServiceAfter` kaldırıldı. Servis yalnız açılışta kaydolduğu için, uzun bir kesintide silinen kayıt geri gelmezdi.
+- Gateway adresleri 5 saniye saklar. Consul yanıt vermezse son bilinen adresi kullanır; Consul "sağlıklı kayıt yok" derse adresi unutur.
+- Adres devre kesiciden önce çözülür. Yoksa kayıtsız bir servis kesiciyi açar ve servis döndükten sonra da 30 saniye 503 verirdi.
+- Search, recommendation, notification ve encoding için yanıt 502 değil, önceden de var olan 503 `degraded` yanıtıdır.
 
 ### 5.12 İzleme temizliği: Jaeger, metrik adları, alarmlar
 
@@ -1520,16 +1543,23 @@ func (c *Conn) Channel() (*amqp.Channel, error) {
 **Sorun:** Jaeger config'i etkisiz (`docker-compose.yml:571`). .NET `http_requests_received_total` ve `code` üretiyor, paneller başka ad bekliyor. İki gauge hiç set edilmiyor (`services/encoding-service/src/metrics.rs:48`, `services/search-service/internal/metrics/metrics.go:96`).
 
 **Yapılacaklar**
-- [ ] `observability/jaeger/jaeger-config.yml` ve mount'u (`docker-compose.yml:570-571`) sil.
-- [ ] `observability/prometheus/prometheus.yml` üç .NET job'ında `metric_relabel_configs`: adı `http_requests_total`, `code` etiketini `status` yap.
-- [ ] Hata oranı sorgularını `http_requests_total{status=~"5.."}` üzerinden yaz: `observability/grafana/provisioning/dashboards/gateway-dashboard.json:104`, `observability/grafana/provisioning/dashboards/services-overview.json:79,235,343`, `observability/grafana/provisioning/alerting/rules.yml:19`.
-- [ ] İki boş paneli (`observability/grafana/provisioning/dashboards/streaming-dashboard.json:141`, `observability/grafana/provisioning/dashboards/business-dashboard.json:143`) ve metrik tanımlarını (encoding `metrics.rs:48`, search `metrics.go:96,116`) sil.
-- [ ] `rules.yml:14-59,80,125`: sorgular `instant: true`, oran `$A / $B * 100`, ayrı threshold adımı.
-- [ ] E aşamasında bulundu: `gateway/internal/metrics/metrics.go` `gateway_active_connections`'ı `defer` ile düşürmüyor, yarıda kesilen her yanıtta sayaç bir fazla kalıyor. İstemcinin iptal ettiği istek de logda ve HTTP metriğinde 502 görünüyor.
+- [x] `observability/jaeger/jaeger-config.yml` ve mount'u (`docker-compose.yml:570-571`) sil.
+- [x] `observability/prometheus/prometheus.yml` üç .NET job'ında `metric_relabel_configs`: adı `http_requests_total`, `code` etiketini `status` yap.
+- [x] Hata oranı sorgularını `http_requests_total{status=~"5.."}` üzerinden yaz: `observability/grafana/provisioning/dashboards/gateway-dashboard.json:104`, `observability/grafana/provisioning/dashboards/services-overview.json:79,235,343`, `observability/grafana/provisioning/alerting/rules.yml:19`.
+- [x] İki boş paneli (`observability/grafana/provisioning/dashboards/streaming-dashboard.json:141`, `observability/grafana/provisioning/dashboards/business-dashboard.json:143`) ve metrik tanımlarını (encoding `metrics.rs:48`, search `metrics.go:96,116`) sil.
+- [x] `rules.yml:14-59,80,125`: sorgular `instant: true`, oran `$A / $B * 100`, ayrı threshold adımı.
+- [x] E aşamasında bulundu: `gateway/internal/metrics/metrics.go` `gateway_active_connections`'ı `defer` ile düşürmüyor, yarıda kesilen her yanıtta sayaç bir fazla kalıyor. İstemcinin iptal ettiği istek de logda ve HTTP metriğinde 502 görünüyor.
 
 **Test:** `observability` profilini aç, bir .NET servisini durdur.
 
 **Kabul:** Panellerde .NET trafiği görünür. "Service Down" alarmı Mailpit'e düşer; hiçbir alarm `Error` durumunda değildir.
+
+**Yapılırken değişenler**
+- Üç .NET servisinde `UseHttpMetrics`, `UseExceptionHandling`'den önce çalışıyor. Ters sırada hatalı yanıtlar metriğe 200 olarak yazılıyordu, yani hata oranı .NET için hep %0 kalırdı.
+- P99 alarmı servis başına hesaplanır; WebSocket ve yükleme istekleri doğal olarak uzun sürdüğü için dışarıda.
+- İstemcinin iptal ettiği istek gateway'de ve üç .NET servisinde 499 olarak kaydedilir. Go servisleri bunu hâlâ 500 sayıyor (search-service'te denendi); web yalnız sayfadan ayrılınca istek iptal ettiği için etkisi küçük.
+- Devre kesici paneli her satırda "gateway ()" yazıyordu ve ilk açılmaya kadar boştu; artık servis adını ve baştan itibaren "CLOSED" durumunu gösteriyor.
+- Hiç yazılmayan üçüncü bir gauge da silindi: `encoding_ffmpeg_cpu_usage`.
 
 ### 5.13 Desteği biten runtime'ları yükselt
 
@@ -1538,13 +1568,26 @@ func (c *Conn) Channel() (*amqp.Channel, error) {
 **Sorun:** .NET 8, Node 20, Go 1.24/1.25 ve Alpine 3.19/3.21 destek dışı.
 
 **Yapılacaklar** (üç ayrı PR)
-- [ ] Go: tüm `go.mod:3` ve Dockerfile'lar tek güncel sürüme (uygulama anında desteklenen, 1.26+); Alpine güncel (3.23+), encoding dahil (`services/encoding-service/Dockerfile:5,50`).
-- [ ] .NET 10: tüm `*.csproj` `TargetFramework`, üç Dockerfile'ın `sdk`/`aspnet` imajları, Microsoft/EF paketleri. .NET 10 imajları Ubuntu tabanlı; `apt-get`/`useradd` adımlarını doğrula.
-- [ ] Node 24: `web/Dockerfile:2,8,21`; `npm audit` sonrası gerekli paket güncellemeleri. README'deki sürüm numaralarını da güncelle.
+- [x] Go: tüm `go.mod:3` ve Dockerfile'lar tek güncel sürüme (uygulama anında desteklenen, 1.26+); Alpine güncel (3.23+), encoding dahil (`services/encoding-service/Dockerfile:5,50`).
+- [x] .NET 10: tüm `*.csproj` `TargetFramework`, üç Dockerfile'ın `sdk`/`aspnet` imajları, Microsoft/EF paketleri. .NET 10 imajları Ubuntu tabanlı; `apt-get`/`useradd` adımlarını doğrula.
+- [x] Node 24: `web/Dockerfile:2,8,21`; `npm audit` sonrası gerekli paket güncellemeleri. README'deki sürüm numaralarını da güncelle.
 
 **Test:** Bütün servislerin birim testleri ve `docker compose up --build` ile uçtan uca smoke test.
 
 **Kabul:** Repoda destek dışı base image kalmaz; testler geçer.
+
+**Yapılırken değişenler**
+- Seçilen sürümler: Go 1.27.5, Alpine 3.25, .NET 10.0.16, Node 24, Next.js 16.5.3. Rust 1.93 derleyicisi `alpine3.23` üzerinde kaldı, çünkü bu Rust sürümünün `alpine3.25` imajı yok; çalışan imaj 3.25.
+- `next` için kritik npm uyarısı kapandı. `npm audit` 23 uyarıdan 0'a indi.
+- MongoDB sürücüsü 2.x'ten 3.14.2'ye geçti (2.x'in açıkları var). Kendi trace'lerini ürettiği için `MongoActivityEventSubscriber` silindi.
+- EF Core 9 ve sonrası provider'ı ayrı bir kayıtta tutuyor; `user-service` entegrasyon testlerinin `CustomWebApplicationFactory`'si onu da siliyor. Testler `Jwt__Secret` verilince 6/7 geçiyor, kalan biri eski beklenti (2.1).
+- MediatR 12, AutoMapper 13 ve FluentAssertions 7 bilerek kaldı: güncel sürümler ticari lisanslı.
+
+**Bilinen eksikler**
+- AutoMapper 13.0.1'in yüksek önem dereceli bir açığı var (NU1903). Düzeltilmiş sürüm ticari; kütüphaneyi kaldırmak ayrı iş.
+- `govulncheck` Go servislerinde hâlâ kullanılan kodda uyarı veriyor (otel, grpc, x/net, amqp091, pgx, mongo-driver). Güncellemeler ayrı PR olmalı.
+- `httputil.ReverseProxy.Director` Go 1.26'dan beri önerilmiyor. İstemci `Connection: X-User-Id` gönderirse gateway'in eklediği kimlik header'ı düşüyor. Çalışan sistemde denendi: servisler bu isteği 400 veya 401 ile reddediyor, yani güvenlik açığı değil. `Rewrite`'a geçmek uyarıyı giderir; header sorunu için `X-User-Id` ve `X-User-Role` orada `pr.In`'den yeniden yazılmalı.
+- Compose'daki altyapı imajları (Consul 1.17, RabbitMQ 3.13, Promtail, Elasticsearch 8.12) eski; bu görevin dışında.
 
 ### Bu pakete almadıklarım
 - Search'ün catalog'dan belgeyi gRPC ile çekmesi: 4.2 event'e gerekli alanları koyuyor, 4.11 gRPC'yi zaten kullanıyor. İstenirse sonraki adım.
