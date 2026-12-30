@@ -219,14 +219,6 @@ services:
       GATEWAY_RATELIMIT_REDIS_URL: redis://redis:6379/0
       GATEWAY_OTEL_ENABLED: "${TRACING_ENABLED:-false}"
       GATEWAY_OTEL_ENDPOINT: jaeger:4317
-      GATEWAY_USER_SERVICE_URL: http://user-service:8080
-      GATEWAY_CATALOG_SERVICE_URL: http://catalog-service:5100
-      GATEWAY_STREAMING_SERVICE_URL: http://streaming-service:5003
-      GATEWAY_ENCODING_SERVICE_URL: http://encoding-service:5004
-      GATEWAY_SEARCH_SERVICE_URL: http://search-service:5005
-      GATEWAY_RECOMMENDATION_SERVICE_URL: http://recommendation-service:5006
-      GATEWAY_SUBSCRIPTION_SERVICE_URL: http://subscription-service:5007
-      GATEWAY_NOTIFICATION_SERVICE_URL: http://notification-service:5008
     depends_on:
       consul:
         condition: service_healthy
@@ -583,8 +575,6 @@ services:
       BADGER_EPHEMERAL: "true"
       BADGER_DIRECTORY_VALUE: /badger/data
       BADGER_DIRECTORY_KEY: /badger/key
-    volumes:
-      - ./observability/jaeger/jaeger-config.yml:/etc/jaeger/config.yml:ro
     healthcheck:
       test: ["CMD-SHELL", "wget --spider --quiet http://localhost:16686/ || exit 1"]
       interval: 10s

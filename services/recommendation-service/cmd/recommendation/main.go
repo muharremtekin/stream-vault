@@ -149,9 +149,7 @@ func main() {
 	if err != nil {
 		log.Warn().Err(err).Msg("consul unavailable, service discovery disabled")
 	} else {
-		if err := consulClient.Register("recommendation-service", cfg.Server.HTTPPort, cfg.Consul.HealthCheckInterval); err != nil {
-			log.Warn().Err(err).Msg("failed to register with consul")
-		}
+		consulClient.Register("recommendation-service", cfg.Server.HTTPPort, cfg.Consul.HealthCheckInterval)
 	}
 
 	// Build HTTP handler

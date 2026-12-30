@@ -2,10 +2,12 @@ package proxy
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -169,6 +171,97 @@ func TestResilientHandler_WhenResolveFails_Returns502(t *testing.T) {
 				t.Errorf("body = %q, want the gateway error format", rec.Body.String())
 			}
 		})
+	}
+}
+
+func TestProxyError_OnlyClientCancelIsRecordedAs499(t *testing.T) {
+	for name, tc := range map[string]struct {
+		path          string
+		clientCancels bool
+		want          int
+	}{
+		"client cancels a request": {healthyPath, true, 499},
+		"client cancels an upload": {uploadPath, true, 499},
+		"service timeout":          {healthyPath, false, http.StatusBadGateway},
+		"upload timeout":           {uploadPath, false, http.StatusBadGateway},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			timeout := 50 * time.Millisecond
+			if tc.clientCancels {
+				timeout = time.Minute
+			}
+			upstream := startServer(t, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				if tc.clientCancels {
+					cancel()
+				}
+				<-r.Context().Done()
+			}))
+			router := newTestRouter(upstream.URL, 5, config.ServiceResilienceConfig{Timeout: timeout}, timeout)
+			rec := httptest.NewRecorder()
+
+			router.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodPost, tc.path, nil))
+
+			if rec.Code != tc.want {
+				t.Errorf("status = %d, want %d", rec.Code, tc.want)
+			}
+		})
+	}
+}
+
+func TestProxyError_WhenUpstreamIsUnreachable_Returns502(t *testing.T) {
+	upstream := httptest.NewServer(http.NotFoundHandler())
+	upstream.Close()
+	router := newTestRouter(upstream.URL, 5, config.ServiceResilienceConfig{}, time.Minute)
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, healthyPath, nil))
+
+	if rec.Code != http.StatusBadGateway {
+		t.Errorf("status = %d, want 502", rec.Code)
+	}
+}
+
+// An open breaker would keep a service away after Consul lists it again.
+func TestResilientHandler_WhenConsulListsNoInstance_KeepsBreakerClosed(t *testing.T) {
+	upstream := startServer(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	host, port, _ := strings.Cut(strings.TrimPrefix(upstream.URL, "http://"), ":")
+	var listed atomic.Bool
+	consul := startServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if listed.Load() {
+			_, _ = fmt.Fprintf(w, `[{"Service": {"Address": %q, "Port": %s}}]`, host, port)
+			return
+		}
+		_, _ = io.WriteString(w, "[]")
+	}))
+	client, err := discovery.NewConsulClient(strings.TrimPrefix(consul.URL, "http://"))
+	if err != nil {
+		t.Fatalf("NewConsulClient: %v", err)
+	}
+	res := resilience.New(config.ResilienceConfig{
+		CircuitBreaker: config.CBConfig{FailureThreshold: 1, SuccessThreshold: 1, Timeout: time.Minute},
+	}, []string{testService, "search-service"})
+	router := NewRouter(DefaultRoutes(), discovery.NewResolver(client, nil),
+		NewUpstreamManager(config.RetryConfig{}), res, time.Minute).Handler()
+
+	get := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		return rec
+	}
+	for range 3 {
+		if rec := get(healthyPath); rec.Code != http.StatusBadGateway {
+			t.Errorf("status without an instance = %d, want 502", rec.Code)
+		}
+	}
+	if rec := get("/api/search"); !strings.Contains(rec.Body.String(), `"degraded"`) {
+		t.Errorf("search without an instance = %d %q, want the degraded answer", rec.Code, rec.Body.String())
+	}
+
+	listed.Store(true)
+	if rec := get(healthyPath); rec.Code != http.StatusOK {
+		t.Errorf("status once Consul lists the service = %d, want 200", rec.Code)
 	}
 }
 

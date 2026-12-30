@@ -26,6 +26,19 @@ scrape_configs:
         labels:
           service: 'user-service'
           language: 'dotnet'
+    # prometheus-net uses other names than the Go and Rust services. The rename
+    # covers every metric with a code label: without any label for the status,
+    # the duration series of one endpoint would be duplicates.
+    metric_relabel_configs: &dotnet_metric_names
+      - source_labels: [__name__]
+        regex: http_requests_received_total
+        target_label: __name__
+        replacement: http_requests_total
+      - action: labelmap
+        regex: code
+        replacement: status
+      - action: labeldrop
+        regex: code
 
   - job_name: 'catalog-service'
     metrics_path: '/metrics'
@@ -34,6 +47,7 @@ scrape_configs:
         labels:
           service: 'catalog-service'
           language: 'dotnet'
+    metric_relabel_configs: *dotnet_metric_names
 
   - job_name: 'streaming-service'
     metrics_path: '/metrics'
@@ -75,6 +89,7 @@ scrape_configs:
         labels:
           service: 'subscription-service'
           language: 'dotnet'
+    metric_relabel_configs: *dotnet_metric_names
 
   - job_name: 'notification-service'
     metrics_path: '/metrics'

@@ -439,20 +439,20 @@ type ProcessOptions struct {
 
 ```dockerfile
 # ❌ YANLIŞ — tek stage, dev dependency'ler production'da
-FROM golang:1.22
+FROM golang:1.27-alpine3.25
 COPY . .
 RUN go build -o app .
 CMD ["./app"]
 
 # ✅ DOĞRU — multi-stage
-FROM golang:1.22 AS builder
+FROM golang:1.27-alpine3.25 AS builder
 WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -o app ./cmd/server
 
-FROM alpine:3.19
+FROM alpine:3.25
 RUN apk add --no-cache ca-certificates
 COPY --from=builder /app/app /usr/local/bin/app
 USER nobody:nobody

@@ -1,6 +1,8 @@
 package proxy
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"math/rand"
 	"net/http"
@@ -16,6 +18,10 @@ import (
 	"github.com/streamvault/gateway/internal/config"
 	"github.com/streamvault/gateway/internal/middleware"
 )
+
+// statusClientClosedRequest is the nginx code for a request that the client
+// cancelled. Nobody receives it, it is for the log and the metrics.
+const statusClientClosedRequest = 499
 
 // UpstreamManager maintains a pool of reverse proxies keyed by upstream
 // address. It reuses proxies to avoid re-creating transports on every request.
@@ -220,17 +226,8 @@ func (um *UpstreamManager) GetProxy(address string, stripPrefix bool, pathPrefix
 				}
 			}
 		},
-		Transport: um.Transport,
-		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			log.Error().
-				Err(err).
-				Str("upstream", address).
-				Str("method", r.Method).
-				Str("path", r.URL.Path).
-				Msg("upstream request failed")
-
-			middleware.WriteErrorResponse(w, http.StatusBadGateway, "upstream service unavailable")
-		},
+		Transport:      um.Transport,
+		ErrorHandler:   handleProxyError(address, "upstream request failed"),
 		ModifyResponse: stripAndLog(address),
 	}
 
@@ -239,6 +236,27 @@ func (um *UpstreamManager) GetProxy(address string, stripPrefix bool, pathPrefix
 	um.mu.Unlock()
 
 	return proxy, nil
+}
+
+// handleProxyError returns an ErrorHandler that answers 502, or 499 when the
+// client went away. The gateway's own timeout is context.DeadlineExceeded and
+// stays a 502.
+func handleProxyError(address, message string) func(http.ResponseWriter, *http.Request, error) {
+	return func(w http.ResponseWriter, r *http.Request, err error) {
+		if errors.Is(r.Context().Err(), context.Canceled) {
+			w.WriteHeader(statusClientClosedRequest)
+			return
+		}
+
+		log.Error().
+			Err(err).
+			Str("upstream", address).
+			Str("method", r.Method).
+			Str("path", r.URL.Path).
+			Msg(message)
+
+		middleware.WriteErrorResponse(w, http.StatusBadGateway, "upstream service unavailable")
+	}
 }
 
 // stripAndLog returns a ModifyResponse function that removes CORS headers
@@ -306,18 +324,9 @@ func (um *UpstreamManager) GetStreamingProxy(address string, stripPrefix bool, p
 				}
 			}
 		},
-		Transport:     um.Transport,
-		FlushInterval: -1,
-		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			log.Error().
-				Err(err).
-				Str("upstream", address).
-				Str("method", r.Method).
-				Str("path", r.URL.Path).
-				Msg("upstream request failed")
-
-			middleware.WriteErrorResponse(w, http.StatusBadGateway, "upstream service unavailable")
-		},
+		Transport:      um.Transport,
+		FlushInterval:  -1,
+		ErrorHandler:   handleProxyError(address, "upstream request failed"),
 		ModifyResponse: stripAndLog(address),
 	}
 
@@ -381,16 +390,7 @@ func (um *UpstreamManager) GetWebSocketProxy(address string, stripPrefix bool, p
 			IdleConnTimeout:     90 * time.Second,
 		},
 		FlushInterval: -1,
-		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			log.Error().
-				Err(err).
-				Str("upstream", address).
-				Str("method", r.Method).
-				Str("path", r.URL.Path).
-				Msg("websocket proxy failed")
-
-			middleware.WriteErrorResponse(w, http.StatusBadGateway, "upstream service unavailable")
-		},
+		ErrorHandler:  handleProxyError(address, "websocket proxy failed"),
 	}
 
 	um.mu.Lock()

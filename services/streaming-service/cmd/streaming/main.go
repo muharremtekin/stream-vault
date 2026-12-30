@@ -120,9 +120,7 @@ func main() {
 	if err != nil {
 		log.Warn().Err(err).Msg("consul unavailable, service discovery disabled")
 	} else {
-		if err := consulClient.Register("streaming-service", cfg.Server.HTTPPort, cfg.Consul.HealthCheckInterval); err != nil {
-			log.Warn().Err(err).Msg("failed to register with consul")
-		}
+		consulClient.Register("streaming-service", cfg.Server.HTTPPort, cfg.Consul.HealthCheckInterval)
 	}
 
 	// Startup tracking
@@ -188,6 +186,13 @@ func main() {
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer shutdownCancel()
 
+	// Leave Consul first, so that the gateway stops sending requests here
+	if consulClient != nil {
+		if err := consulClient.Deregister(); err != nil {
+			log.Error().Err(err).Msg("consul deregistration failed")
+		}
+	}
+
 	consumer.Stop()
 
 	grpcDone := make(chan struct{})
@@ -205,12 +210,6 @@ func main() {
 
 	if err := httpSrv.Shutdown(shutdownCtx); err != nil {
 		log.Error().Err(err).Msg("forced http shutdown")
-	}
-
-	if consulClient != nil {
-		if err := consulClient.Deregister(); err != nil {
-			log.Error().Err(err).Msg("consul deregistration failed")
-		}
 	}
 
 	log.Info().Msg("streaming service stopped")

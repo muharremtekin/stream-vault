@@ -2,7 +2,7 @@
 # ============================================================
 # Stage 1: Build the Rust binary
 # ============================================================
-FROM rust:1.93-alpine3.21 AS builder
+FROM rust:1.93-alpine3.23 AS builder
 
 RUN apk add --no-cache musl-dev protobuf-dev protoc openssl-dev openssl-libs-static
 
@@ -47,7 +47,7 @@ RUN --mount=type=cache,target=/build/target \
 # ============================================================
 # Stage 3: Minimal runtime with FFmpeg
 # ============================================================
-FROM alpine:3.21
+FROM alpine:3.25
 
 RUN apk add --no-cache ca-certificates tzdata ffmpeg
 

@@ -2,21 +2,29 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Getting Started
 
-First, run the development server:
+You need Node.js 24, the version in the `Dockerfile` (Node.js 22 from 22.13 also works), and the API gateway on `http://localhost:8081`. The main [README](../README.md) explains how to start the backend with Docker Compose.
+
+Compose also starts this app on port 3001. Stop that container first, then run the development server:
 
 ```bash
+docker compose stop web   # in the repository root
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3001](http://localhost:3001) with your browser to see the result. Use this address and port: by default the gateway accepts browser requests from no other.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+To use another gateway address, copy `.env.local.example` to `.env.local` and change it there.
+
+You can start editing the page by modifying `src/app/page.tsx`. The page auto-updates as you edit the file.
+
+Other commands:
+
+```bash
+npm test          # unit tests
+npm run lint
+npm run build     # production build
+```
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 

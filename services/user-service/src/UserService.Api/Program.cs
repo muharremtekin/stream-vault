@@ -21,6 +21,7 @@ using Serilog.Formatting.Compact;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Prometheus;
 using UserService.Infrastructure.Persistence;
+using UserService.Api.Discovery;
 using UserService.Infrastructure.Discovery;
 using UserService.Infrastructure.Options;
 using UserService.Api.Health;
@@ -198,6 +199,12 @@ builder.Services.AddSingleton<IConsulClient, ConsulClient>(_ =>
             ?? throw new InvalidOperationException("Consul:Address is required.");
         config.Address = new Uri(consulAddress);
     }));
+// Not in tests: the fixed id would replace the entry of a running stack.
+if (builder.Configuration.GetSection("Consul").Exists() && !builder.Environment.IsEnvironment("Testing"))
+{
+    builder.Services.AddSingleton(ConsulRegistrationSettings.FromConfiguration(builder.Configuration));
+    builder.Services.AddHostedService<ConsulRegistrationService>();
+}
 
 // -------------------------------------------------------------------
 // App pipeline
@@ -237,8 +244,9 @@ if (app.Environment.IsDevelopment())
 
 app.UseCorrelationId();
 app.UseSerilogRequestLogging();
-app.UseExceptionHandling();
+// Before exception handling, otherwise its error responses are counted as 200
 app.UseHttpMetrics();
+app.UseExceptionHandling();
 
 app.UseAuthentication();
 app.UseAuthorization();
@@ -257,68 +265,10 @@ app.MapHealthChecks("/health/startup", new HealthCheckOptions
 app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
 app.MapMetrics();
 
-// -------------------------------------------------------------------
-// Consul service registration (optional, non-blocking)
-// -------------------------------------------------------------------
-if (builder.Configuration.GetSection("Consul").Exists())
+app.Lifetime.ApplicationStopped.Register(() =>
 {
-    var lifetime = app.Lifetime;
-    var consulClient = app.Services.GetRequiredService<IConsulClient>();
-
-    var registrationSettings = ConsulRegistrationSettings.FromConfiguration(builder.Configuration);
-    var serviceName = registrationSettings.Name;
-    var serviceId = $"{serviceName}-{Guid.NewGuid():N}";
-    var registration = new AgentServiceRegistration
-    {
-        ID = serviceId,
-        Name = registrationSettings.Name,
-        Address = registrationSettings.Host,
-        Port = registrationSettings.Port,
-        Tags = new[] { "user", "auth", "api", "v1" },
-        Check = new AgentServiceCheck
-        {
-            HTTP = registrationSettings.HealthCheckAddress,
-            Interval = TimeSpan.FromSeconds(10),
-            Timeout = TimeSpan.FromSeconds(5),
-            DeregisterCriticalServiceAfter = TimeSpan.FromSeconds(60)
-        }
-    };
-
-    lifetime.ApplicationStarted.Register(async () =>
-    {
-        try
-        {
-            await consulClient.Agent.ServiceRegister(registration);
-            app.Logger.LogInformation(
-                "Registered service '{ServiceName}' (ID: {ServiceId}) with Consul at {Address}:{Port}.",
-                serviceName, serviceId, registrationSettings.Host, registrationSettings.Port);
-        }
-        catch (Exception ex)
-        {
-            app.Logger.LogWarning(ex, "Failed to register with Consul. Service discovery may not work.");
-        }
-    });
-
-    lifetime.ApplicationStopping.Register(async () =>
-    {
-        app.Logger.LogInformation("Graceful shutdown initiated — deregistering from Consul...");
-        try
-        {
-            await consulClient.Agent.ServiceDeregister(serviceId);
-            app.Logger.LogInformation("Consul deregistration complete for '{ServiceId}'.", serviceId);
-        }
-        catch (Exception ex)
-        {
-            app.Logger.LogWarning(ex, "Failed to deregister from Consul.");
-        }
-        app.Logger.LogInformation("Waiting for background services to stop...");
-    });
-
-    lifetime.ApplicationStopped.Register(() =>
-    {
-        app.Logger.LogInformation("Shutdown complete. All resources released.");
-    });
-}
+    app.Logger.LogInformation("Shutdown complete. All resources released.");
+});
 
 await app.RunAsync();
 

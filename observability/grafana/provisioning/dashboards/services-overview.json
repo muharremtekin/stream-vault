@@ -76,7 +76,7 @@
       "datasource": { "type": "prometheus", "uid": "" },
       "targets": [
         {
-          "expr": "sum(rate(http_request_errors_total{job=~\"$job\"}[5m])) / sum(rate(http_requests_total{job=~\"$job\"}[5m])) * 100",
+          "expr": "(sum(rate(http_requests_total{job=~\"$job\", status=~\"5..\"}[5m])) or vector(0)) / sum(rate(http_requests_total{job=~\"$job\"}[5m])) * 100",
           "legendFormat": "",
           "refId": "A"
         }
@@ -232,7 +232,7 @@
       "datasource": { "type": "prometheus", "uid": "" },
       "targets": [
         {
-          "expr": "sum by (job) (rate(http_request_errors_total{job=~\"$job\"}[5m])) / sum by (job) (rate(http_requests_total{job=~\"$job\"}[5m])) * 100",
+          "expr": "(sum by (job) (rate(http_requests_total{job=~\"$job\", status=~\"5..\"}[5m])) or sum by (job) (rate(http_requests_total{job=~\"$job\"}[5m])) * 0) / sum by (job) (rate(http_requests_total{job=~\"$job\"}[5m])) * 100",
           "legendFormat": "{{ job }}",
           "refId": "A"
         }
@@ -340,7 +340,7 @@
           "format": "table"
         },
         {
-          "expr": "sum by (job) (rate(http_request_errors_total{job=~\"gateway|user-service|catalog-service|streaming-service|encoding-service|search-service|recommendation-service|subscription-service|notification-service\"}[5m])) / sum by (job) (rate(http_requests_total{job=~\"gateway|user-service|catalog-service|streaming-service|encoding-service|search-service|recommendation-service|subscription-service|notification-service\"}[5m])) * 100",
+          "expr": "(sum by (job) (rate(http_requests_total{job=~\"gateway|user-service|catalog-service|streaming-service|encoding-service|search-service|recommendation-service|subscription-service|notification-service\", status=~\"5..\"}[5m])) or sum by (job) (rate(http_requests_total{job=~\"gateway|user-service|catalog-service|streaming-service|encoding-service|search-service|recommendation-service|subscription-service|notification-service\"}[5m])) * 0) / sum by (job) (rate(http_requests_total{job=~\"gateway|user-service|catalog-service|streaming-service|encoding-service|search-service|recommendation-service|subscription-service|notification-service\"}[5m])) * 100",
           "legendFormat": "",
           "refId": "B",
           "instant": true,
@@ -373,7 +373,9 @@
               "instance": true,
               "instance 1": true,
               "instance 2": true,
-              "le": true
+              "le": true,
+              "language": true,
+              "service": true
             },
             "renameByName": {
               "job": "Service",

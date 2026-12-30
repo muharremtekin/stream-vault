@@ -21,7 +21,7 @@ public class ConsulRegistrationSettingsTests
         Assert.Equal("custom-catalog", settings.Name);
         Assert.Equal("catalog.internal", settings.Host);
         Assert.Equal(15100, settings.Port);
-        Assert.Equal("http://catalog.internal:15100/health/ready", settings.HealthCheckAddress);
+        Assert.Equal("http://catalog.internal:15100/health/live", settings.HealthCheckAddress);
     }
 
     [Fact]

@@ -1,6 +1,6 @@
 # StreamVault
 
-A microservices-based streaming platform backend built with .NET 8, Go, Rust, and Docker.
+A microservices-based streaming platform backend built with .NET 10, Go, Rust, and Docker.
 
 ## Architecture
 
@@ -11,7 +11,7 @@ A microservices-based streaming platform backend built with .NET 8, Go, Rust, an
                                            │
                                     ┌──────▼──────┐
                                     │ API Gateway │──── Circuit Breaker, Retry,
-                                    │  (Go 1.25)  │     Bulkhead, Rate Limiting
+                                    │  (Go 1.27)  │     Bulkhead, Rate Limiting
                                     │ :8081 (host)│
                                     └──┬──┬──┬──┬─┘
                   ┌────────────────────┘  │  │  └─────────────────────────┐
@@ -21,7 +21,7 @@ A microservices-based streaming platform backend built with .NET 8, Go, Rust, an
 ┌──▼───────┐ ┌───▼────▼──┐ ┌──────────┐ ┌──────────┐ ┌───▼──▼──┐ ┌─────▼──────┐ ┌──────────┐ ┌──────────┐
 │  User    │ │ Catalog   │ │Streaming │ │Encoding  │ │ Search  │ │Recommend.  │ │Subscript.│ │Notific.  │
 │ Service  │ │ Service   │ │ Service  │ │ Service  │ │ Service │ │  Service   │ │ Service  │ │ Service  │
-│ (.NET 8) │ │ (.NET 8)  │ │  (Go)    │ │ (Rust)   │ │  (Go)   │ │   (Go)     │ │ (.NET 8) │ │  (Go)    │
+│(.NET 10) │ │ (.NET 10) │ │  (Go)    │ │ (Rust)   │ │  (Go)   │ │   (Go)     │ │(.NET 10) │ │  (Go)    │
 │  :5001   │ │  :5002    │ │  :5003   │ │  :5004   │ │  :5005  │ │  :5006     │ │  :5007   │ │  :5008   │
 └──┬───────┘ └──┬────────┘ └──┬──────┘ └──┬───────┘ └──┬──────┘ └──┬────────┘ └──┬───────┘ └──┬───────┘
    │            │             │           │            │            │             │             │
@@ -59,15 +59,16 @@ A microservices-based streaming platform backend built with .NET 8, Go, Rust, an
 
 | Component | Technology |
 |-----------|-----------|
-| API Gateway | Go 1.25, net/http, jwt/v5 |
-| User Service | .NET 8, EF Core, PostgreSQL |
-| Catalog Service | .NET 8, MongoDB Driver |
-| Streaming Service | Go 1.25, HLS, gRPC |
+| API Gateway | Go 1.27, net/http, jwt/v5 |
+| User Service | .NET 10, EF Core, PostgreSQL |
+| Catalog Service | .NET 10, MongoDB Driver |
+| Streaming Service | Go 1.27, HLS, gRPC |
 | Encoding Service | Rust, FFmpeg, tonic (gRPC) |
-| Search Service | Go 1.25, Elasticsearch 8.12, gRPC |
-| Recommendation Service | Go 1.25, PostgreSQL, gRPC |
-| Subscription Service | .NET 8, EF Core, PostgreSQL, Saga Pattern |
-| Notification Service | Go 1.25, WebSocket (gorilla/websocket), MongoDB |
+| Search Service | Go 1.27, Elasticsearch 8.12, gRPC |
+| Recommendation Service | Go 1.27, PostgreSQL, gRPC |
+| Subscription Service | .NET 10, EF Core, PostgreSQL, Saga Pattern |
+| Notification Service | Go 1.27, WebSocket (gorilla/websocket), MongoDB |
+| Web App | Next.js 16.5, React 19, Node.js 24 |
 | Service Discovery | HashiCorp Consul |
 | Message Broker | RabbitMQ 3.13 (7 exchanges, 14 queues, outbox pattern) |
 | Search Engine | Elasticsearch 8.12 (Turkish + English analyzers) |
@@ -216,12 +217,12 @@ curl http://localhost:5005/health/ready
 
 Service names: `gateway`, `user-service`, `catalog-service`, `subscription-service`, `streaming-service`, `search-service`, `recommendation-service`, `notification-service`, `encoding-service`.
 
-You need the toolchain of the service you run: Go 1.25 (Go services), the .NET 8 SDK (.NET services), or Rust with `protoc` and FFmpeg on `PATH` (Encoding Service).
+You need the toolchain of the service you run: Go 1.27 (Go services; Go 1.21 or newer downloads it by itself), the .NET 10 SDK (.NET services), or Rust with `protoc` and FFmpeg on `PATH` (Encoding Service).
 
 Limitations:
 
-- The gateway container keeps routing to container addresses. To send gateway traffic to a host service, run the gateway on the host too (`docker compose stop gateway`, then `./scripts/run-local.sh gateway`). It listens on `8081` and reaches the other services on `localhost`, User and Catalog on their Docker ports `5001` / `5002`. If you run one of those two on the host, set `GATEWAY_USER_SERVICE_URL=http://localhost:8080` or `GATEWAY_CATALOG_SERVICE_URL=http://localhost:5100`.
-- Consul cannot reach a host service for its health check, so it shows as critical there. Routing is not affected.
+- The gateway container takes every address from Consul. Consul cannot reach a host service for its health check, so the service shows as critical there and the gateway container answers 502 or 503 for it. To send gateway traffic to a host service, run the gateway on the host too (`docker compose stop gateway`, then `./scripts/run-local.sh gateway`). It listens on `8081` and reaches the other services on `localhost`, User and Catalog on their Docker ports `5001` / `5002`. If you run one of those two on the host, set `GATEWAY_USER_SERVICE_URL=http://localhost:8080` or `GATEWAY_CATALOG_SERVICE_URL=http://localhost:5100`.
+- A host service and its container have the same id in Consul. Stop the host service before you start the container again.
 
 ## API Documentation (Swagger)
 
@@ -1092,22 +1093,22 @@ Response for `/health` (200):
   "version": "1.0.0",
   "uptime": "2h15m30s",
   "startupCompleted": true,
-  "components": {
-    "user-service": {"status": "healthy", "latency": "5ms"},
-    "catalog-service": {"status": "healthy", "latency": "3ms"},
-    "streaming-service": {"status": "healthy", "latency": "2ms"},
-    "encoding-service": {"status": "healthy", "latency": "8ms"},
-    "search-service": {"status": "healthy", "latency": "4ms"},
-    "recommendation-service": {"status": "healthy", "latency": "3ms"},
-    "subscription-service": {"status": "healthy", "latency": "6ms"},
-    "notification-service": {"status": "healthy", "latency": "4ms"},
-    "redis": {"status": "healthy", "latency": "1ms"},
-    "consul": {"status": "healthy", "latency": "2ms"}
-  }
+  "gateway": "healthy",
+  "upstream": [
+    {"service": "user-service", "status": "healthy", "latency": "5.1ms"},
+    {"service": "catalog-service", "status": "healthy", "latency": "3.2ms"},
+    {"service": "streaming-service", "status": "healthy", "latency": "2.4ms"},
+    {"service": "encoding-service", "status": "healthy", "latency": "8.0ms"},
+    {"service": "search-service", "status": "healthy", "latency": "4.3ms"},
+    {"service": "recommendation-service", "status": "healthy", "latency": "3.1ms"},
+    {"service": "subscription-service", "status": "healthy", "latency": "6.2ms"},
+    {"service": "notification-service", "status": "healthy", "latency": "4.5ms"},
+    {"service": "redis", "status": "healthy"}
+  ]
 }
 ```
 
-Status values: `healthy` (all OK), `degraded` (at least 1 component unhealthy), `unhealthy` (critical components down). All 9 application services expose `/health/live`, `/health/ready`, and `/health`.
+Status values: `healthy` (all OK), `degraded` (at least 1 component unhealthy), `unhealthy` (all components down). All 9 application services expose `/health/live`, `/health/ready`, and `/health`.
 
 ## Project Structure
 
@@ -1125,14 +1126,14 @@ stream-vault/
 │   ├── proto/                  # Generated gRPC stubs
 │   └── config.yaml             # Gateway configuration
 ├── services/
-│   ├── user-service/           # User Service (.NET 8)
+│   ├── user-service/           # User Service (.NET 10)
 │   │   ├── src/
 │   │   │   ├── UserService.Api/           # Controllers, middleware
 │   │   │   ├── UserService.Application/   # CQRS commands/queries
 │   │   │   ├── UserService.Domain/        # Entities, value objects
 │   │   │   └── UserService.Infrastructure/# EF Core, repositories, consumers
 │   │   └── tests/
-│   ├── catalog-service/        # Catalog Service (.NET 8)
+│   ├── catalog-service/        # Catalog Service (.NET 10)
 │   │   ├── src/
 │   │   │   ├── CatalogService.Api/
 │   │   │   ├── CatalogService.Application/
@@ -1196,7 +1197,7 @@ stream-vault/
 │   │   │   └── repository/     # PostgreSQL repository + embedded migrations
 │   │   ├── proto/              # Generated gRPC stubs
 │   │   └── config.yaml
-│   ├── subscription-service/   # Subscription Service (.NET 8)
+│   ├── subscription-service/   # Subscription Service (.NET 10)
 │   │   ├── src/
 │   │   │   ├── SubscriptionService.Api/           # Controllers, background services
 │   │   │   ├── SubscriptionService.Application/   # Commands, queries, sagas
@@ -1246,7 +1247,6 @@ stream-vault/
 │   │       │   ├── business-dashboard.json    # Business Metrics dashboard
 │   │       │   └── gateway-dashboard.json     # Gateway dashboard
 │   │       └── alerting/                      # Alert rules (error rate, latency, service down)
-│   ├── jaeger/jaeger-config.yml               # Jaeger collector config
 │   ├── loki/loki-config.yml                   # Loki storage + retention config
 │   ├── prometheus/prometheus.yml              # Scrape configs for all 9 services
 │   └── promtail/promtail-config.yml           # Docker log collection + pipeline stages
@@ -1274,8 +1274,8 @@ Host ports are bound to `127.0.0.1`, except the API Gateway (`8081`) and the web
 | Service | Language | Container Port | Host Port | Profile |
 |---------|----------|---------------|-----------|---------|
 | API Gateway | Go | 8080 | 8081 | default |
-| User Service | .NET 8 | 8080 | 5001 | default |
-| Catalog Service | .NET 8 | 5100 | 5002 | default |
+| User Service | .NET 10 | 8080 | 5001 | default |
+| Catalog Service | .NET 10 | 5100 | 5002 | default |
 | Streaming Service (HTTP) | Go | 5003 | 5003 | default |
 | Streaming Service (gRPC) | Go | 50051 | 50051 | default |
 | Encoding Service (HTTP) | Rust | 5004 | 5004 | default |
@@ -1284,7 +1284,7 @@ Host ports are bound to `127.0.0.1`, except the API Gateway (`8081`) and the web
 | Search Service (gRPC) | Go | 50053 | 50053 | elasticsearch |
 | Recommendation Service (HTTP) | Go | 5006 | 5006 | default |
 | Recommendation Service (gRPC) | Go | 50054 | 50054 | default |
-| Subscription Service | .NET 8 | 5007 | 5007 | default |
+| Subscription Service | .NET 10 | 5007 | 5007 | default |
 | Notification Service | Go | 5008 | 5008 | default |
 
 ### Frontend and Mail (2)
@@ -1336,7 +1336,7 @@ Host ports are bound to `127.0.0.1`, except the API Gateway (`8081`) and the web
 - **Watchlist management** per profile
 - **Content ratings** per user with event publishing
 - **Movie & Series catalog** with genres, filtering, pagination, and sorting
-- **Service discovery** via Consul with health checks
+- **Service discovery** via Consul with health checks; the gateway takes every service address from Consul
 - **Rate limiting** (IP-based token bucket via Redis)
 - **Correlation ID** propagation across services
 - **Structured logging** (Serilog for .NET, zerolog for Go, tracing for Rust)
@@ -1756,7 +1756,7 @@ Prometheus scrapes all 9 services at 10-15 second intervals. Check target health
 rate(http_requests_total[5m])
 
 # Error rate percentage
-sum(rate(http_request_errors_total[5m])) / sum(rate(http_requests_total[5m])) * 100
+sum(rate(http_requests_total{status=~"5.."}[5m])) / sum(rate(http_requests_total[5m])) * 100
 
 # P95 latency by service
 histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le, service))
@@ -1780,7 +1780,7 @@ notification_ws_active_connections
 subscription_active_total
 
 # Search cache hit ratio
-search_cache_hit_ratio
+rate(search_cache_hits_total[5m]) / (rate(search_cache_hits_total[5m]) + rate(search_cache_misses_total[5m]))
 ```
 
 **Business Metrics Available:**
@@ -1789,9 +1789,9 @@ search_cache_hit_ratio
 |---------|-------------|
 | Gateway | `gateway_active_connections`, `gateway_rate_limit_hits_total`, `gateway_circuit_breaker_state`, `gateway_bulkhead_rejects_total` |
 | Streaming | `streaming_active_viewers`, `streaming_concurrent_viewers{tier}`, `streaming_segment_serve_duration_seconds{quality}`, `streaming_bandwidth_bytes_total` |
-| Encoding | `encoding_jobs_total{status}`, `encoding_job_duration_seconds{quality}`, `encoding_active_jobs`, `encoding_queue_depth` |
-| Search | `search_queries_total{type}`, `search_query_duration_seconds`, `search_cache_hit_ratio`, `search_index_document_count` |
-| Recommendation | `recommendation_requests_total{algorithm}`, `recommendation_computation_duration_seconds`, `recommendation_cache_hit_ratio`, `recommendation_cold_start_fallback_total` |
+| Encoding | `encoding_jobs_total{status}`, `encoding_job_duration_seconds{quality}`, `encoding_active_jobs` |
+| Search | `search_queries_total{type}`, `search_query_duration_seconds`, `search_cache_hits_total`, `search_cache_misses_total` |
+| Recommendation | `recommendation_requests_total{algorithm}`, `recommendation_computation_duration_seconds`, `recommendation_cache_hits_total`, `recommendation_cache_misses_total`, `recommendation_cold_start_fallback_total` |
 | Subscription | `subscription_active_total{tier}`, `subscription_created_total`, `subscription_cancelled_total`, `payment_processed_total{status}`, `saga_completed_total{saga_type,result}` |
 | Notification | `notification_sent_total{channel,category}`, `notification_failed_total{channel,reason}`, `notification_ws_active_connections`, `notification_ws_messages_sent_total` |
 
@@ -1804,7 +1804,7 @@ search_cache_hit_ratio
 | Dashboard | File | Panels |
 |-----------|------|--------|
 | **Services Overview** | `services-overview.json` | Total requests/s, error rate %, avg latency, healthy service count, request rate by service, error rate by service, P50/P95/P99 latency, service health matrix |
-| **Streaming & Encoding** | `streaming-dashboard.json` | Active viewers, segment latency, active encoding jobs, queue depth, viewers by quality, segment serve duration histogram, encoding job pipeline, bandwidth usage |
+| **Streaming & Encoding** | `streaming-dashboard.json` | Active viewers, segment latency, active encoding jobs, viewers by tier, segment serve duration histogram, encoding job pipeline, bandwidth usage |
 | **Business Metrics** | `business-dashboard.json` | Active subscriptions, MRR (TRY), search queries/s, churn rate, subscriptions by tier (pie), daily active viewers, payment success rate (gauge), notifications by channel (stacked bar) |
 | **Gateway** | `gateway-dashboard.json` | Route-level request rate + latency, rate limit hit count, circuit breaker state visualization |
 
@@ -1812,9 +1812,9 @@ search_cache_hit_ratio
 
 | Alert | Condition | Severity |
 |-------|-----------|----------|
-| High Error Rate | Error rate > 5% for 5 minutes | Critical |
-| High Latency | P99 latency > 2s for 5 minutes | Warning |
-| Service Down | Service health check failing for 1 minute | Critical |
+| High Error Rate | More than 5% of all requests answered with 5xx for 5 minutes | Critical |
+| High Latency | P99 latency of a service > 2s for 5 minutes | Warning |
+| Service Down | Prometheus cannot scrape a service for 1 minute | Critical |
 
 ### Centralized Logging (Loki)
 
@@ -1961,15 +1961,15 @@ All 9 application services implement a 3-level health check pattern compatible w
 
 | Endpoint | Purpose | Dependencies Checked | Used By |
 |----------|---------|---------------------|---------|
-| `GET /health/live` | Liveness probe — process alive | None (always returns 200) | Docker Compose healthcheck |
-| `GET /health/ready` | Readiness probe — can serve traffic | All critical dependencies | Consul health check |
-| `GET /health` | Full diagnostic report | All dependencies + latency | Gateway aggregation, debugging |
+| `GET /health/live` | Liveness probe — process alive | None (always returns 200) | Docker Compose healthcheck, Consul health check |
+| `GET /health/ready` | Readiness probe — can serve traffic | All critical dependencies | Gateway aggregation |
+| `GET /health` | Full diagnostic report | All dependencies + latency | Debugging |
 
 ### Service Dependencies
 
 | Service | Dependencies Checked in `/health/ready` |
 |---------|---------------------------------------|
-| Gateway | Consul, Redis, all downstream services |
+| Gateway | All downstream services (`/health` also checks Redis) |
 | User Service | PostgreSQL, RabbitMQ |
 | Catalog Service | MongoDB, RabbitMQ |
 | Streaming Service | MinIO, Redis, RabbitMQ |
@@ -1989,17 +1989,19 @@ All 9 application services implement a 3-level health check pattern compatible w
   "service": "gateway",
   "version": "1.0.0",
   "uptime": "2h15m30s",
-  "components": {
-    "user-service": {"status": "healthy", "latency": "5ms"},
-    "catalog-service": {"status": "healthy", "latency": "3ms"},
-    "redis": {"status": "healthy", "latency": "1ms"}
-  }
+  "startupCompleted": true,
+  "gateway": "healthy",
+  "upstream": [
+    {"service": "user-service", "status": "healthy", "latency": "5.1ms"},
+    {"service": "catalog-service", "status": "healthy", "latency": "3.2ms"},
+    {"service": "redis", "status": "healthy"}
+  ]
 }
 ```
 
 - **healthy** — all components OK
-- **degraded** — at least 1 non-critical component unhealthy (service still operational)
-- **unhealthy** — critical components down
+- **degraded** — at least 1 component unhealthy (still answers 200)
+- **unhealthy** — all components down (answers 503)
 
 ## Structured Logging
 
@@ -2143,14 +2145,15 @@ k6 run --out experimental-prometheus-rw resilience/load-test/k6-scripts/load.js
 
 | Problem | Solution |
 |---------|----------|
-| Service not appearing in Consul | Check the service's Consul address (`*_CONSUL_ADDRESS`, `ENCODING_CONSUL__ADDRESS` or `Consul__Address` in `docker-compose.yml`), verify `/health/ready` returns 200, check container logs |
-| Service shows "critical" in Consul | Verify the service's health endpoint, check dependency connectivity |
+| Service not appearing in Consul | Check the service's Consul address (`*_CONSUL_ADDRESS`, `ENCODING_CONSUL__ADDRESS` or `Consul__Address` in `docker-compose.yml`), look for "registered with consul" (Go, Rust) or "Registered service" (.NET) in the container logs. A service tries again every 5 seconds until Consul accepts it |
+| Service shows "critical" in Consul | Normal for up to 10 seconds after a start. After that, check that `/health/live` of the service returns 200 |
 | All services unhealthy after restart | Wait for startup period (up to 30s), check infrastructure containers first (postgres, mongo, redis) |
 
 ### Gateway & Routing
 
 | Problem | Solution |
 |---------|----------|
+| 502 from Gateway | Consul lists no healthy instance of the service, or the service did not answer. Open http://localhost:8500 and check the service there. Search, recommendation, notification and encoding answer 503 with `"status": "degraded"` when Consul lists none |
 | 503 from Gateway | Circuit breaker may be open — check `gateway_circuit_breaker_state` metric or Gateway logs. Wait 30s for half-open retry |
 | 429 Too Many Requests | Rate limit exceeded — default 100 req/min per IP. Wait or check `gateway_rate_limit_hits_total` |
 | 401 Unauthorized | Token expired — refresh with `POST /api/auth/refresh`. Check JWT secret matches between User Service and Gateway |

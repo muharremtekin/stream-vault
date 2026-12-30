@@ -12,14 +12,16 @@
 #
 # Before you start:
 #   - Start the stack, then free the port: docker compose stop <service>
-#   - The gateway container does not route to a service running on the host.
-#     To go through the gateway, run the gateway on the host too.
-#   - Consul cannot reach a host service for its health check. The check shows
-#     as critical; routing is not affected.
-#   - A gateway on the host reaches user-service and catalog-service in Docker
-#     (localhost:5001 and :5002). When you run one of them on the host instead,
-#     set GATEWAY_USER_SERVICE_URL=http://localhost:8080 or
+#   - The gateway container takes addresses from Consul, and Consul cannot reach
+#     a service on the host: its check stays critical and the gateway answers 502
+#     or 503. To go through the gateway, run the gateway on the host too.
+#   - A gateway on the host does not use Consul, because the container names do
+#     not resolve there. It reaches every service on its localhost port. When you
+#     run user-service or catalog-service on the host, set
+#     GATEWAY_USER_SERVICE_URL=http://localhost:8080 or
 #     GATEWAY_CATALOG_SERVICE_URL=http://localhost:5100 for the gateway.
+#   - Stop a host service before you start its container again. Both have the same
+#     id in Consul, so the one that stops last removes the entry of the other.
 
 set -euo pipefail
 
@@ -139,7 +141,9 @@ set_dotnet() {
 }
 
 # run_go <directory> <command name>
+# Without cgo, as in the Dockerfiles. Then macOS needs no working C linker.
 run_go() {
+  set_env CGO_ENABLED 0
   WORK_DIR=$1
   COMMAND=(go run "./cmd/$2")
 }
@@ -159,6 +163,12 @@ case $SERVICE in
     set_env GATEWAY_SERVER_PORT 8081
     set_env GATEWAY_USER_SERVICE_URL http://localhost:5001
     set_env GATEWAY_CATALOG_SERVICE_URL http://localhost:5002
+    set_env GATEWAY_STREAMING_SERVICE_URL http://localhost:5003
+    set_env GATEWAY_ENCODING_SERVICE_URL http://localhost:5004
+    set_env GATEWAY_SEARCH_SERVICE_URL http://localhost:5005
+    set_env GATEWAY_RECOMMENDATION_SERVICE_URL http://localhost:5006
+    set_env GATEWAY_SUBSCRIPTION_SERVICE_URL http://localhost:5007
+    set_env GATEWAY_NOTIFICATION_SERVICE_URL http://localhost:5008
     set_tracing GATEWAY_OTEL_ENABLED
     run_go gateway gateway
     ;;

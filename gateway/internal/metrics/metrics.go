@@ -124,11 +124,12 @@ func Middleware() func(http.Handler) http.Handler {
 
 			start := time.Now()
 			GatewayActiveConnections.Inc()
+			// An aborted response panics through here with http.ErrAbortHandler.
+			// It has no final status, so the metrics below do not count it.
+			defer GatewayActiveConnections.Dec()
 
 			rec := newResponseRecorder(w)
 			next.ServeHTTP(rec, r)
-
-			GatewayActiveConnections.Dec()
 
 			duration := time.Since(start).Seconds()
 			status := strconv.Itoa(rec.statusCode)
@@ -157,6 +158,8 @@ func normalizePath(path string) string {
 		return "/api/auth"
 	case strings.HasPrefix(path, "/api/catalog/"):
 		return "/api/catalog"
+	case strings.HasPrefix(path, "/api/stream/upload"):
+		return "/api/stream/upload"
 	case strings.HasPrefix(path, "/api/stream/"):
 		return "/api/stream"
 	case strings.HasPrefix(path, "/stream/"):

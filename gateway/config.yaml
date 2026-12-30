@@ -29,29 +29,31 @@ consul:
   health_check_interval: 10s
 
 services:
+  # An empty url takes the address from Consul. To run the gateway on the host,
+  # override it: GATEWAY_<SERVICE>_URL (scripts/run-local.sh does this).
   user-service:
-    url: "http://localhost:8080"
+    url: ""
     health_path: "/health/ready"
   catalog-service:
-    url: "http://localhost:5100"
+    url: ""
     health_path: "/health/ready"
   streaming-service:
-    url: "http://localhost:5003"
+    url: ""
     health_path: "/health/ready"
   encoding-service:
-    url: "http://localhost:5004"
+    url: ""
     health_path: "/health/ready"
   search-service:
-    url: "http://localhost:5005"
+    url: ""
     health_path: "/health/ready"
   recommendation-service:
-    url: "http://localhost:5006"
+    url: ""
     health_path: "/health/ready"
   subscription-service:
-    url: "http://localhost:5007"
+    url: ""
     health_path: "/health/ready"
   notification-service:
-    url: "http://localhost:5008"
+    url: ""
     health_path: "/health/ready"
 
 resilience:

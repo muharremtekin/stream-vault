@@ -228,12 +228,13 @@ async fn main() -> anyhow::Result<()> {
     });
 
     // Consul registration
-    let consul_client = match consul::ConsulClient::new(&cfg.consul.address) {
-        Ok(mut client) => {
-            if let Err(e) = client.register(&cfg.consul, cfg.server.http_port).await {
-                warn!(error = %e, "failed to register with consul");
-            }
-            Some(client)
+    let consul_client = consul::ConsulClient::new(cfg.consul.clone(), cfg.server.http_port);
+    let consul_registration = match consul_client {
+        Ok(client) => {
+            let client = Arc::new(client);
+            let registering = Arc::clone(&client);
+            let task = tokio::spawn(async move { registering.register(consul::RETRY_DELAY).await });
+            Some((client, task))
         }
         Err(e) => {
             warn!(error = %e, "consul unavailable, service discovery disabled");
@@ -307,7 +308,10 @@ async fn main() -> anyhow::Result<()> {
     info!("shutdown signal received, starting graceful shutdown");
 
     // 1. Deregister from Consul first — stop receiving new routed requests
-    if let Some(client) = &consul_client {
+    if let Some((client, task)) = consul_registration {
+        // A registration that is still running must not come after the removal
+        task.abort();
+        let _ = task.await;
         client.deregister().await;
     }
 

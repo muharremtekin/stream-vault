@@ -4,7 +4,7 @@ namespace SubscriptionService.Infrastructure.Discovery;
 
 public sealed record ConsulRegistrationSettings(string Name, string Host, int Port)
 {
-    public string HealthCheckAddress => $"http://{Host}:{Port}/health/ready";
+    public string HealthCheckAddress => $"http://{Host}:{Port}/health/live";
 
     public static ConsulRegistrationSettings FromConfiguration(IConfiguration configuration)
     {

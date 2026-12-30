@@ -1,4 +1,4 @@
-FROM golang:1.25-alpine AS builder
+FROM golang:1.27-alpine3.25 AS builder
 
 RUN apk add --no-cache git ca-certificates
 
@@ -12,7 +12,7 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=linux \
     go build -ldflags="-s -w" -o /build/notification ./cmd/notification
 
-FROM alpine:3.19
+FROM alpine:3.25
 
 RUN apk add --no-cache ca-certificates tzdata
 

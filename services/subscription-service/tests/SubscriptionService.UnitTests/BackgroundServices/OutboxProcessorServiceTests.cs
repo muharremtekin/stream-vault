@@ -310,14 +310,18 @@ public class OutboxProcessorServiceTests
     [MemberData(nameof(ConnectionFailures))]
     public async Task ProcessOutbox_WhenBrokerDown_DoesNotConsumeRetries(Exception failure)
     {
+        var attempted = new TaskCompletionSource();
         SetupScopedRepository();
         _outboxRepositoryMock.Setup(r => r.GetUnprocessedAsync(10, It.IsAny<CancellationToken>()))
             .ReturnsAsync([new OutboxMessage { EventType = "first" }, new OutboxMessage { EventType = "second" }]);
         _publisherMock.Setup(p => p.PublishAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback(() => attempted.TrySetResult())
             .ThrowsAsync(failure);
 
         var service = CreateService();
         await service.StartAsync(CancellationToken.None);
+        // StartAsync does not wait for the first cycle
+        await attempted.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await service.StopAsync(CancellationToken.None);
 
         _publisherMock.Verify(p => p.PublishAsync(It.IsAny<string>(), "first", It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.AtLeastOnce);
