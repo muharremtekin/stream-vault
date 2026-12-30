@@ -6,8 +6,8 @@ import (
 
 func TestDefaultRoutes_ReturnsExpectedCount(t *testing.T) {
 	routes := DefaultRoutes()
-	if len(routes) != 14 {
-		t.Errorf("expected 14 routes, got %d", len(routes))
+	if len(routes) != 15 {
+		t.Errorf("expected 15 routes, got %d", len(routes))
 	}
 }
 
@@ -32,13 +32,16 @@ func TestDefaultRoutes_StreamingServiceRoutes(t *testing.T) {
 		}
 	}
 
-	if len(streamingRoutes) != 2 {
-		t.Fatalf("expected 2 streaming-service routes, got %d", len(streamingRoutes))
+	if len(streamingRoutes) != 3 {
+		t.Fatalf("expected 3 streaming-service routes, got %d", len(streamingRoutes))
 	}
 
 	for _, r := range streamingRoutes {
 		if !r.Streaming {
 			t.Errorf("streaming-service route %q should have Streaming=true", r.PathPrefix)
+		}
+		if isUpload := r.PathPrefix == "/api/stream/upload"; r.Upload != isUpload {
+			t.Errorf("streaming-service route %q has Upload=%v", r.PathPrefix, r.Upload)
 		}
 	}
 }
@@ -71,6 +74,7 @@ func TestDefaultRoutes_ContainsExpectedPrefixes(t *testing.T) {
 		"/api/watchlist",
 		"/api/catalog",
 		"/api/stream",
+		"/api/stream/upload",
 		"/stream",
 		"/api/encoding",
 		"/api/search",

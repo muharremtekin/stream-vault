@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -15,6 +16,12 @@ import (
 	"github.com/streamvault/streaming-service/internal/config"
 	"github.com/streamvault/streaming-service/internal/messaging"
 	"github.com/streamvault/streaming-service/internal/storage"
+)
+
+const (
+	maxContentIDLength = 64
+	// multipartOverhead is the part of the body that is not the file.
+	multipartOverhead = 1 << 20
 )
 
 type UploadHandler struct {
@@ -40,6 +47,16 @@ func (h *UploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The server timeouts fit small requests, so an upload sets its own.
+	deadline := time.Now().Add(h.uploadCfg.Timeout)
+	ctx, cancel := context.WithDeadline(r.Context(), deadline)
+	defer cancel()
+	rc := http.NewResponseController(w)
+	if err := errors.Join(rc.SetReadDeadline(deadline), rc.SetWriteDeadline(deadline)); err != nil {
+		log.Warn().Err(err).Msg("failed to extend upload deadlines")
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, h.uploadCfg.MaxFileSize+multipartOverhead)
 	reader, err := r.MultipartReader()
 	if err != nil {
 		WriteErrorResponse(w, http.StatusBadRequest, "multipart form data required")
@@ -58,13 +75,21 @@ func (h *UploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		if err != nil {
-			WriteErrorResponse(w, http.StatusBadRequest, "error reading multipart data")
+			writeReadError(w, err, http.StatusBadRequest, "error reading multipart data")
 			return
 		}
 
 		switch part.FormName() {
 		case "content_id":
-			data, _ := io.ReadAll(part)
+			data, err := io.ReadAll(io.LimitReader(part, maxContentIDLength+1))
+			if err != nil {
+				writeReadError(w, err, http.StatusBadRequest, "error reading multipart data")
+				return
+			}
+			if len(data) > maxContentIDLength {
+				WriteErrorResponse(w, http.StatusBadRequest, fmt.Sprintf("content_id must be at most %d characters", maxContentIDLength))
+				return
+			}
 			contentID = string(data)
 		case "file":
 			fileName = part.FileName()
@@ -78,15 +103,15 @@ func (h *UploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				WriteErrorResponse(w, http.StatusInternalServerError, "failed to create temp file")
 				return
 			}
-			defer os.Remove(tmpFile.Name())
+			// Without a name the file disappears with its handle, also when the process is killed.
+			os.Remove(tmpFile.Name())
+			defer tmpFile.Close()
 			written, err := io.Copy(tmpFile, part)
 			if err != nil {
-				tmpFile.Close()
-				WriteErrorResponse(w, http.StatusInternalServerError, "failed to buffer upload")
+				writeReadError(w, err, http.StatusInternalServerError, "failed to buffer upload")
 				return
 			}
 			if _, err := tmpFile.Seek(0, 0); err != nil {
-				tmpFile.Close()
 				WriteErrorResponse(w, http.StatusInternalServerError, "failed to seek temp file")
 				return
 			}
@@ -97,11 +122,6 @@ func (h *UploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if contentID != "" && fileReader != nil {
 			break
 		}
-	}
-
-	// Close temp file after upload completes.
-	if closer, ok := fileReader.(io.Closer); ok {
-		defer closer.Close()
 	}
 
 	if contentID == "" {
@@ -117,9 +137,6 @@ func (h *UploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		WriteErrorResponse(w, http.StatusBadRequest, fmt.Sprintf("unsupported file type: %s", fileContentType))
 		return
 	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Minute)
-	defer cancel()
 
 	key := fmt.Sprintf("%s/original.mp4", contentID)
 
@@ -157,6 +174,15 @@ func (h *UploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"status":     "queued",
 		"message":    "Upload successful, encoding job queued",
 	})
+}
+
+// writeReadError answers 413 when the body is over the limit, else with status and message.
+func writeReadError(w http.ResponseWriter, err error, status int, message string) {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		status, message = http.StatusRequestEntityTooLarge, "file is too large"
+	}
+	WriteErrorResponse(w, status, message)
 }
 
 func (h *UploadHandler) isAllowedType(contentType string) bool {

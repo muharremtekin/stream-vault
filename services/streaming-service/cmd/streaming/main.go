@@ -134,20 +134,9 @@ func main() {
 	}
 
 	mux := buildHTTPRouter(cfg, minioStore, publisher, progressSvc, redisClient, rabbitCheckFn, &startupReady)
-	httpHandler := applyMiddleware(mux,
-		middleware.Recovery(),
-		middleware.CorrelationID(),
-		metrics.Middleware(),
-		middleware.Logging(),
-	)
 
 	// Start HTTP server
-	httpSrv := &http.Server{
-		Addr:         fmt.Sprintf(":%d", cfg.Server.HTTPPort),
-		Handler:      otelhttp.NewHandler(httpHandler, "streaming-service"),
-		ReadTimeout:  cfg.Server.ReadTimeout,
-		WriteTimeout: cfg.Server.WriteTimeout,
-	}
+	httpSrv := newHTTPServer(cfg.Server, mux)
 
 	httpErrCh := make(chan error, 1)
 	go func() {
@@ -225,6 +214,22 @@ func main() {
 	}
 
 	log.Info().Msg("streaming service stopped")
+}
+
+func newHTTPServer(cfg config.ServerConfig, mux http.Handler) *http.Server {
+	httpHandler := applyMiddleware(mux,
+		middleware.Recovery(),
+		middleware.CorrelationID(),
+		metrics.Middleware(),
+		middleware.Logging(),
+	)
+
+	return &http.Server{
+		Addr:         fmt.Sprintf(":%d", cfg.HTTPPort),
+		Handler:      otelhttp.NewHandler(httpHandler, "streaming-service"),
+		ReadTimeout:  cfg.ReadTimeout,
+		WriteTimeout: cfg.WriteTimeout,
+	}
 }
 
 func buildHTTPRouter(cfg *config.Config, store storage.Storage, pub messaging.Publisher,

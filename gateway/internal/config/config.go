@@ -12,6 +12,7 @@ import (
 // Config holds the complete gateway configuration.
 type Config struct {
 	Server     ServerConfig            `mapstructure:"server"`
+	Upload     UploadConfig            `mapstructure:"upload"`
 	JWT        JWTConfig               `mapstructure:"jwt"`
 	RateLimit  RateLimitConfig         `mapstructure:"ratelimit"`
 	CORS       CORSConfig              `mapstructure:"cors"`
@@ -35,6 +36,12 @@ type ServerConfig struct {
 	Port         int           `mapstructure:"port"`
 	ReadTimeout  time.Duration `mapstructure:"read_timeout"`
 	WriteTimeout time.Duration `mapstructure:"write_timeout"`
+}
+
+// UploadConfig holds the limits for video uploads.
+type UploadConfig struct {
+	// Timeout replaces the server and per-service timeouts for an upload.
+	Timeout time.Duration `mapstructure:"timeout"`
 }
 
 // JWTConfig holds JWT authentication parameters.
@@ -205,6 +212,7 @@ func validateLimits(cfg *Config) error {
 	}{
 		{"server.read_timeout", float64(cfg.Server.ReadTimeout)},
 		{"server.write_timeout", float64(cfg.Server.WriteTimeout)},
+		{"upload.timeout", float64(cfg.Upload.Timeout)},
 		{"ratelimit.requests_per_second", cfg.RateLimit.RequestsPerSecond},
 		{"ratelimit.burst", float64(cfg.RateLimit.Burst)},
 		{"ratelimit.auth_requests_per_second", cfg.RateLimit.AuthRequestsPerSecond},

@@ -82,7 +82,7 @@ export async function uploadVideo(
   const { accessToken } = useAuthStore.getState();
 
   const response = await axios.post<UploadResponse>(`${API_URL}/api/stream/upload`, formData, {
-    timeout: 5 * 60_000, // 5 minutes for large uploads
+    timeout: 30 * 60_000, // same limit as upload.timeout in the gateway
     headers: {
       'Content-Type': 'multipart/form-data',
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),

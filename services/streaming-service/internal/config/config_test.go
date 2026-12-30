@@ -94,3 +94,13 @@ func TestLoad_WithEnvOverride_UsesEnvironment(t *testing.T) {
 		t.Errorf("expected %q, got %q", "minio:9000", cfg.MinIO.Endpoint)
 	}
 }
+
+func TestLoad_WithNonPositiveUploadTimeout_ReturnsError(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("STREAMING_UPLOAD_TIMEOUT", "0s")
+
+	_, err := Load(repoConfigPath)
+	if err == nil || !strings.Contains(err.Error(), "upload.timeout") {
+		t.Fatalf("expected error naming upload.timeout, got %v", err)
+	}
+}

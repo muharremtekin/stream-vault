@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"strings"
+	"time"
 
 	"github.com/rs/zerolog/log"
 	"github.com/streamvault/gateway/internal/discovery"
@@ -26,6 +27,9 @@ type Route struct {
 	// Streaming enables a streaming-optimised reverse proxy that flushes
 	// response bytes immediately instead of buffering (FlushInterval: -1).
 	Streaming bool
+	// Upload replaces the per-service timeout with the longer upload timeout
+	// and keeps the route out of the circuit breaker.
+	Upload bool
 }
 
 // DefaultRoutes returns the standard set of gateway routes that map public
@@ -62,6 +66,13 @@ func DefaultRoutes() []Route {
 			ServiceName: "streaming-service",
 			StripPrefix: false,
 			Streaming:   true,
+		},
+		{
+			PathPrefix:  "/api/stream/upload",
+			ServiceName: "streaming-service",
+			StripPrefix: false,
+			Streaming:   true,
+			Upload:      true,
 		},
 		{
 			PathPrefix:  "/stream",
@@ -111,21 +122,24 @@ func DefaultRoutes() []Route {
 // Router holds the route table and builds an http.ServeMux that forwards
 // requests to the appropriate upstream service.
 type Router struct {
-	routes     []Route
-	resolver   *discovery.Resolver
-	manager    *UpstreamManager
-	resilience *resilience.Resilience
+	routes        []Route
+	resolver      *discovery.Resolver
+	manager       *UpstreamManager
+	resilience    *resilience.Resilience
+	uploadTimeout time.Duration
 }
 
 // NewRouter creates a Router with the given routes, discovery resolver,
-// upstream connection manager, and resilience patterns. If res is nil,
-// requests are proxied without circuit breaker, bulkhead, or timeout.
-func NewRouter(routes []Route, resolver *discovery.Resolver, manager *UpstreamManager, res *resilience.Resilience) *Router {
+// upstream connection manager, resilience patterns, and the time limit for
+// upload routes. If res is nil, requests are proxied without circuit breaker,
+// bulkhead, or timeout.
+func NewRouter(routes []Route, resolver *discovery.Resolver, manager *UpstreamManager, res *resilience.Resilience, uploadTimeout time.Duration) *Router {
 	return &Router{
-		routes:     routes,
-		resolver:   resolver,
-		manager:    manager,
-		resilience: res,
+		routes:        routes,
+		resolver:      resolver,
+		manager:       manager,
+		resilience:    res,
+		uploadTimeout: uploadTimeout,
 	}
 }
 
@@ -220,6 +234,7 @@ func (rt *Router) plainHandler(r Route) http.HandlerFunc {
 }
 
 // resilientHandler wraps the proxy call with bulkhead → timeout → circuit breaker.
+// Upload routes only get the bulkhead and the upload timeout.
 func (rt *Router) resilientHandler(r Route) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		svc := r.ServiceName
@@ -231,6 +246,16 @@ func (rt *Router) resilientHandler(r Route) http.HandlerFunc {
 			return
 		}
 		defer rt.resilience.ReleaseBulkhead(svc)
+
+		if r.Upload {
+			extendDeadlines(w, rt.uploadTimeout)
+			// The read deadline ends with the request body. Without this limit a
+			// silent upstream would keep the bulkhead slot.
+			ctx, cancel := context.WithTimeout(req.Context(), rt.uploadTimeout)
+			defer cancel()
+			rt.plainHandler(r)(w, req.WithContext(ctx))
+			return
+		}
 
 		// 2. Timeout: set per-service context deadline.
 		timeout := rt.resilience.GetTimeout(svc)
@@ -311,6 +336,16 @@ func serveProxy(proxy http.Handler, w http.ResponseWriter, req *http.Request) (a
 
 	proxy.ServeHTTP(w, req)
 	return false
+}
+
+// extendDeadlines replaces the server's read and write timeouts for this
+// request, because they are too short for a large upload.
+func extendDeadlines(w http.ResponseWriter, timeout time.Duration) {
+	deadline := time.Now().Add(timeout)
+	controller := http.NewResponseController(w)
+	if err := errors.Join(controller.SetReadDeadline(deadline), controller.SetWriteDeadline(deadline)); err != nil {
+		log.Error().Err(err).Msg("failed to extend the upload deadlines, server timeouts apply")
+	}
 }
 
 // getProxy returns the appropriate reverse proxy (streaming or regular).

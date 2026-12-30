@@ -22,11 +22,12 @@ import (
 const (
 	testService = "streaming-service"
 	healthyPath = "/api/stream/healthy"
+	uploadPath  = "/api/stream/upload"
 )
 
 // newTestRouter returns the handler of the default routes, with every
 // streaming-service request going to the given address.
-func newTestRouter(address string, failureThreshold uint32, limits config.ServiceResilienceConfig) http.Handler {
+func newTestRouter(address string, failureThreshold uint32, limits config.ServiceResilienceConfig, uploadTimeout time.Duration) http.Handler {
 	res := resilience.New(config.ResilienceConfig{
 		CircuitBreaker: config.CBConfig{
 			FailureThreshold: failureThreshold,
@@ -37,7 +38,7 @@ func newTestRouter(address string, failureThreshold uint32, limits config.Servic
 	}, []string{testService})
 	resolver := discovery.NewResolver(nil, map[string]config.ServiceEntry{testService: {URL: address}})
 
-	return NewRouter(DefaultRoutes(), resolver, NewUpstreamManager(config.RetryConfig{}), res).Handler()
+	return NewRouter(DefaultRoutes(), resolver, NewUpstreamManager(config.RetryConfig{}), res, uploadTimeout).Handler()
 }
 
 // withResponseWrappers adds what wraps the ResponseWriter or handles panics in
@@ -130,7 +131,7 @@ func TestResilientHandler_WhenClientCancels_KeepsBreakerClosed(t *testing.T) {
 				<-r.Context().Done()
 			}))
 
-			router := newTestRouter(upstream.URL, 5, config.ServiceResilienceConfig{})
+			router := newTestRouter(upstream.URL, 5, config.ServiceResilienceConfig{}, time.Minute)
 			finished := make(chan struct{}, 1)
 			gateway := startServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				defer func() { finished <- struct{}{} }()
@@ -156,7 +157,7 @@ func TestResilientHandler_WhenClientCancels_KeepsBreakerClosed(t *testing.T) {
 func TestResilientHandler_WhenResolveFails_Returns502(t *testing.T) {
 	for name, address := range map[string]string{"no address": "", "invalid address": "http://bad host"} {
 		t.Run(name, func(t *testing.T) {
-			router := newTestRouter(address, 5, config.ServiceResilienceConfig{})
+			router := newTestRouter(address, 5, config.ServiceResilienceConfig{}, time.Minute)
 			rec := httptest.NewRecorder()
 
 			router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, healthyPath, nil))
@@ -178,7 +179,7 @@ func TestResilientHandler_WhenUpstreamBreaksOff_AbortsResponseAndOpensBreaker(t 
 		_ = http.NewResponseController(w).Flush()
 		panic(http.ErrAbortHandler)
 	}))
-	router := newTestRouter(upstream.URL, 1, config.ServiceResilienceConfig{})
+	router := newTestRouter(upstream.URL, 1, config.ServiceResilienceConfig{}, time.Minute)
 	gateway := startServer(t, withResponseWrappers(router))
 
 	resp, err := http.Get(gateway.URL + "/api/stream/broken")
@@ -192,5 +193,119 @@ func TestResilientHandler_WhenUpstreamBreaksOff_AbortsResponseAndOpensBreaker(t 
 
 	if status := requestStatus(t, http.MethodGet, gateway.URL+healthyPath); status != http.StatusServiceUnavailable {
 		t.Errorf("status after the failure = %d, want 503 from the open breaker", status)
+	}
+}
+
+func TestUploadRoute_WithSlowBody_OutlivesServerAndServiceTimeouts(t *testing.T) {
+	const shortTimeout = 100 * time.Millisecond
+	upstream := startServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil || string(body) != "first,last" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	router := newTestRouter(upstream.URL, 5, config.ServiceResilienceConfig{Timeout: shortTimeout}, time.Minute)
+	gateway := httptest.NewUnstartedServer(withResponseWrappers(router))
+	gateway.Config.ReadTimeout = shortTimeout
+	gateway.Config.WriteTimeout = shortTimeout
+	gateway.Start()
+	defer gateway.Close()
+
+	body, bodyWriter := io.Pipe()
+	go func() {
+		_, _ = io.WriteString(bodyWriter, "first,")
+		time.Sleep(3 * shortTimeout)
+		_, _ = io.WriteString(bodyWriter, "last")
+		bodyWriter.Close()
+	}()
+
+	resp, err := http.Post(gateway.URL+uploadPath, "application/octet-stream", body)
+	if err != nil {
+		t.Fatalf("upload failed: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted {
+		t.Errorf("status = %d, want 202", resp.StatusCode)
+	}
+}
+
+func TestUploadRoute_WhenUpstreamHangs_EndsAtUploadTimeout(t *testing.T) {
+	upstream := startServer(t, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		<-r.Context().Done()
+	}))
+	router := newTestRouter(upstream.URL, 5, config.ServiceResilienceConfig{}, 100*time.Millisecond)
+	finished := make(chan struct{})
+	gateway := startServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(finished)
+		router.ServeHTTP(w, r)
+	}))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, gateway.URL+uploadPath, strings.NewReader("video"))
+	if err != nil {
+		t.Fatalf("create request: %v", err)
+	}
+	go func() {
+		if resp, err := http.DefaultClient.Do(req); err == nil {
+			resp.Body.Close()
+		}
+	}()
+
+	select {
+	case <-finished:
+	case <-time.After(2 * time.Second):
+		t.Error("upload still runs after the upload timeout")
+	}
+}
+
+func TestUploadRoute_WhenUploadsFail_KeepsBreakerClosed(t *testing.T) {
+	upstream := startServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == uploadPath {
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	gateway := startServer(t, newTestRouter(upstream.URL, 1, config.ServiceResilienceConfig{}, time.Minute))
+
+	for range 2 {
+		if status := requestStatus(t, http.MethodPost, gateway.URL+uploadPath); status != http.StatusInternalServerError {
+			t.Errorf("upload status = %d, want 500 from the upstream", status)
+		}
+	}
+	if status := requestStatus(t, http.MethodGet, gateway.URL+healthyPath); status != http.StatusOK {
+		t.Errorf("status after failed uploads = %d, want 200", status)
+	}
+}
+
+func TestUploadRoute_WhenBulkheadIsFull_Returns503(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	upstream := startServer(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		close(started)
+		<-release
+	}))
+	gateway := startServer(t, newTestRouter(upstream.URL, 5, config.ServiceResilienceConfig{MaxConcurrent: 1}, time.Minute))
+
+	firstStatus := make(chan int, 1)
+	go func() {
+		resp, err := http.Post(gateway.URL+uploadPath, "application/octet-stream", nil)
+		if err != nil {
+			firstStatus <- 0
+			return
+		}
+		resp.Body.Close()
+		firstStatus <- resp.StatusCode
+	}()
+	<-started
+
+	if status := requestStatus(t, http.MethodPost, gateway.URL+uploadPath); status != http.StatusServiceUnavailable {
+		t.Errorf("second upload status = %d, want 503", status)
+	}
+	close(release)
+	if status := <-firstStatus; status != http.StatusOK {
+		t.Errorf("first upload status = %d, want 200", status)
 	}
 }

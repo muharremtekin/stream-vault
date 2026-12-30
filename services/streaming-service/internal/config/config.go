@@ -66,8 +66,9 @@ type RabbitMQConfig struct {
 }
 
 type UploadConfig struct {
-	MaxFileSize  int64    `mapstructure:"max_file_size"`
-	AllowedTypes []string `mapstructure:"allowed_types"`
+	Timeout      time.Duration `mapstructure:"timeout"`
+	MaxFileSize  int64         `mapstructure:"max_file_size"`
+	AllowedTypes []string      `mapstructure:"allowed_types"`
 }
 
 type LoggingConfig struct {
@@ -132,6 +133,9 @@ func validate(cfg *Config) error {
 	}
 	if cfg.RabbitMQ.URL == "" {
 		return fmt.Errorf("rabbitmq.url must not be empty")
+	}
+	if cfg.Upload.Timeout <= 0 {
+		return fmt.Errorf("upload.timeout must be positive, got %s", cfg.Upload.Timeout)
 	}
 	return nil
 }

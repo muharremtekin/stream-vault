@@ -78,7 +78,7 @@ func main() {
 	serviceNames := collectServiceNames(routes)
 	res := resilience.New(cfg.Resilience, serviceNames)
 
-	router := proxy.NewRouter(routes, resolver, upstreamManager, res)
+	router := proxy.NewRouter(routes, resolver, upstreamManager, res, cfg.Upload.Timeout)
 
 	// ---- Startup Tracking ----
 	var startupReady atomic.Bool
@@ -141,7 +141,7 @@ func main() {
 	// ---- HTTP Server ----
 	srv := &http.Server{
 		Addr:         fmt.Sprintf(":%d", cfg.Server.Port),
-		Handler:      otelhttp.NewHandler(handler, "gateway"),
+		Handler:      newServerHandler(handler),
 		ReadTimeout:  cfg.Server.ReadTimeout,
 		WriteTimeout: cfg.Server.WriteTimeout,
 	}
@@ -182,6 +182,17 @@ func main() {
 	}
 
 	log.Info().Msg("gateway stopped")
+}
+
+// newServerHandler adds tracing around the whole middleware chain. It passes a
+// copy of the request on, because otelhttp replaces r.Body. Without its own body
+// net/http cannot tell that an early answer (such as 413) left a part unread, and
+// it would read the rest of the upload as the next request.
+func newServerHandler(handler http.Handler) http.Handler {
+	traced := otelhttp.NewHandler(handler, "gateway")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		traced.ServeHTTP(w, r.WithContext(r.Context()))
+	})
 }
 
 // applyMiddleware wraps the handler with each middleware in the order provided.
