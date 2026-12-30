@@ -41,9 +41,12 @@ export function SubscriptionStatus({
   const tCancel = useTranslations('subscription.cancel');
   const tPlans = useTranslations('subscription.plans');
   const { plan, status, periodEnd, cancelledAt } = subscription;
-  const badge = STATUS_BADGE[status] ?? { variant: 'info' as const, key: status.toLowerCase() };
+  // A cancelled subscription stays Active until the period ends
+  const isCancelled = cancelledAt != null;
+  const badge = isCancelled
+    ? STATUS_BADGE.Cancelled
+    : (STATUS_BADGE[status] ?? { variant: 'info' as const, key: status.toLowerCase() });
   const features = parsePlanFeatures(plan.features);
-  const isCancelled = status === 'Cancelled';
 
   return (
     <div className="rounded-lg border border-border bg-card p-6">
@@ -63,7 +66,7 @@ export function SubscriptionStatus({
         </div>
       </div>
 
-      {isCancelled && cancelledAt && (
+      {isCancelled && (
         <div className="mt-4 flex items-center gap-2 rounded-md bg-warning/10 px-4 py-3 text-sm text-warning">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           <span>{t('endsOn', { date: formatDate(periodEnd) })}</span>
@@ -90,7 +93,9 @@ export function SubscriptionStatus({
         <div className="flex items-center gap-3">
           <Calendar className="h-5 w-5 text-muted-foreground" />
           <div>
-            <p className="text-xs text-muted-foreground">{t('renewalDate')}</p>
+            <p className="text-xs text-muted-foreground">
+              {t(isCancelled ? 'endDate' : 'renewalDate')}
+            </p>
             <p className="text-sm font-medium text-foreground">{formatDate(periodEnd)}</p>
           </div>
         </div>
