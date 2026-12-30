@@ -59,7 +59,11 @@ Plan yazılırken gerçekten denenenler:
 
 Denenmeyenler: container'lar ayağa kaldırılmadı, Rust testleri çalıştırılmadı (yerelde `cargo` yok), aşağıdaki kod örnekleri derlenmedi.
 
-**Mac geçişi (30 Aralık 2026):** `chore/apple-silicon` dalında. Go image'ları derleyen makinenin işlemcisine göre çıkıyor, script'ler macOS'taki bash 3.2 ve `sh` ile uyumlu hale getirildi. Windows'ta denenenler: beş Go servisi `linux/arm64` için derlendi, iki script sahte sunucuyla çalıştırıldı, public image'ların `arm64` sürümü olduğu registry'den doğrulandı. Mac'te henüz hiçbir şey çalıştırılmadı; ilk açılış, Rust, .NET ve web derlemeleri orada denenecek.
+**Mac geçişi (30 Aralık 2026):** `chore/apple-silicon` dalında. Go image'ları derleyen makinenin işlemcisine göre çıkıyor, script'ler macOS'taki bash 3.2 ve `sh` ile uyumlu hale getirildi. Windows'ta denenenler: beş Go servisi `linux/arm64` için derlendi, iki script sahte sunucuyla çalıştırıldı, public image'ların `arm64` sürümü olduğu registry'den doğrulandı.
+
+**Mac'te ilk açılış (30 Aralık 2026):** M4, 16 GB, Docker Desktop 4.43.1. On image `arm64` için derlendi (Rust 5 dakika, diğerlerinin her biri 1 dakikadan kısa), 18 servis healthy. `test-e2e.sh` 40/40, `upload-test-video.sh` 20/20 (12 saniyelik 720p video), `test-streaming.sh` 23/23 geçti. Web'de giriş, profil ekranı, katalog, arama ve hesap sayfası headless Chrome ile açıldı. Denenmeyenler: `observability` profili, birim testleri, host'ta servis çalıştırma, tarayıcıda video oynatma.
+
+- [x] `infrastructure/postgres/init.sh`: çalıştırma izni yoktu. macOS'ta ilk kurulum `Permission denied` ile yarıda kalıyor, `streamvault_recommendations` oluşmuyor ve `recommendation-service` sürekli yeniden başlıyordu. Dosya artık `755`; boş bir Postgres'te üç veritabanı da oluştu.
 
 Tarama sırasında bulunan, Mac ile ilgisi olmayan ve henüz düzeltilmeyenler:
 
@@ -955,7 +959,7 @@ Denemede bulunan ve düzeltilen:
 
 Yeni makinede ilk açılıştan sonra bir kez yapılacak:
 
-- [ ] `scripts/seed-search-index.sh` ve `scripts/republish-catalog.sh` (4.3). Eski DLQ mesajları taşınmadığı için temizlik gerekmiyor.
+- [x] `scripts/seed-search-index.sh` ve `scripts/republish-catalog.sh` (4.3). Mac'te 30 Aralık 2026'da çalıştırıldı: 30 içerik arama dizininde ve öneri veritabanında, DLQ boş.
 
 Bilinen sınırlar:
 
