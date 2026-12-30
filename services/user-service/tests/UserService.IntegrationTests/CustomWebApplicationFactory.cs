@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using UserService.Infrastructure.Persistence;
 
 namespace UserService.IntegrationTests;
@@ -20,6 +22,9 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
             {
                 services.Remove(descriptor);
             }
+
+            // EF Core 9 and newer keep the provider (UseNpgsql) in a registration of its own
+            services.RemoveAll<IDbContextOptionsConfiguration<UserDbContext>>();
 
             // Remove the existing DbContext registration
             var dbContextDescriptor = services.SingleOrDefault(

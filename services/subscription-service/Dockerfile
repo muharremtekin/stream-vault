@@ -1,9 +1,9 @@
 # ==============================================================================
-# StreamVault Subscription Service - Multi-stage .NET 8 Dockerfile
+# StreamVault Subscription Service - Multi-stage .NET 10 Dockerfile
 # ==============================================================================
 
 # Stage 1: Build
-FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
 # Copy project files and restore dependencies
@@ -22,14 +22,14 @@ FROM build AS publish
 RUN dotnet publish SubscriptionService.Api/SubscriptionService.Api.csproj -c Release -o /app/publish --no-build
 
 # Stage 3: Runtime
-FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends wget && rm -rf /var/lib/apt/lists/*
 
 # Create non-root user for security
-RUN addgroup --system --gid 1001 appgroup && \
-    adduser --system --uid 1001 --ingroup appgroup appuser
+RUN groupadd --system --gid 1001 appgroup && \
+    useradd --system --uid 1001 --gid appgroup --shell /usr/sbin/nologin appuser
 
 COPY --from=publish /app/publish .
 

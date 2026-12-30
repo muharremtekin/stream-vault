@@ -120,8 +120,6 @@ if (builder.Configuration.GetSection("Consul").Exists())
 // Health checks
 builder.Services.AddHealthChecks()
     .AddMongoDb(
-        builder.Configuration.GetValue<string>("MongoDB:ConnectionString")
-            ?? throw new InvalidOperationException("MongoDB:ConnectionString is required."),
         name: "mongodb",
         tags: new[] { "ready" });
 

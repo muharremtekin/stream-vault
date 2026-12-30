@@ -4,7 +4,6 @@ using CatalogService.Infrastructure.Messaging;
 using CatalogService.Infrastructure.Persistence;
 using CatalogService.Infrastructure.Persistence.Repositories;
 using CatalogService.Infrastructure.Seed;
-using CatalogService.Infrastructure.Telemetry;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using CatalogService.Infrastructure.Options;
@@ -23,10 +22,7 @@ public static class DependencyInjection
         services.AddSingleton<IMongoClient>(sp =>
         {
             var options = sp.GetRequiredService<IOptions<MongoDbOptions>>().Value;
-            var clientSettings = MongoClientSettings.FromConnectionString(options.ConnectionString);
-            clientSettings.ClusterConfigurator = cb =>
-                cb.Subscribe(new MongoActivityEventSubscriber());
-            return new MongoClient(clientSettings);
+            return new MongoClient(options.ConnectionString);
         });
 
         services.AddSingleton(sp =>

@@ -152,11 +152,18 @@ public class CatalogEventContractTests
         _outbox
             .Setup(r => r.GetUnprocessedAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([pending]);
+        var published = new TaskCompletionSource();
         var publisher = new Mock<IEventPublisher>();
+        publisher
+            .Setup(p => p.PublishAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback(() => published.TrySetResult())
+            .Returns(Task.CompletedTask);
         using var provider = new ServiceCollection().AddSingleton(_outbox.Object).BuildServiceProvider();
         using var processor = new OutboxProcessor(provider, publisher.Object, NullLogger<OutboxProcessor>.Instance);
 
         await processor.StartAsync(CancellationToken.None);
+        // StartAsync does not wait for the first cycle
+        await published.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await processor.StopAsync(CancellationToken.None);
 
         publisher.Verify(
