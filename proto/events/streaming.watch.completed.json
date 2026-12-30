@@ -1,0 +1,13 @@
+{
+  "eventId": "7b0f3d6e-4a51-4c7e-9a43-0d6c1f0c2b11",
+  "eventType": "streaming.watch.completed",
+  "timestamp": "2026-12-30T10:15:30Z",
+  "source": "streaming-service",
+  "correlationId": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "data": {
+    "userId": "0a7d5b0e-3f2c-4c55-8a1f-6c1b2f9e4d77",
+    "contentId": "65f1c0a2b3d4e5f601234567",
+    "completionPercentage": 94.5,
+    "watchedAt": "2026-12-30T10:15:30Z"
+  }
+}

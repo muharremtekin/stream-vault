@@ -1,0 +1,18 @@
+{
+  "eventId": "7b0f3d6e-4a51-4c7e-9a43-0d6c1f0c2b11",
+  "eventType": "catalog.content.updated",
+  "timestamp": "2026-12-30T10:15:30Z",
+  "source": "catalog-service",
+  "correlationId": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "data": {
+    "contentId": "65f1c0a2b3d4e5f601234567",
+    "contentType": "series",
+    "updatedAt": "2026-12-30T10:15:30Z",
+    "videoStatus": "Ready",
+    "seasonCount": 2,
+    "episodeCount": 14,
+    "seasonNumber": 2,
+    "episodeNumber": 4,
+    "seriesId": "65f1c0a2b3d4e5f601234567"
+  }
+}
