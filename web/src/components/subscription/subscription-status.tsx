@@ -11,6 +11,7 @@ import {
 import { useTranslations } from 'next-intl';
 
 import { formatCurrency, formatDate } from '@/lib/utils/format';
+import { parsePlanFeatures } from '@/lib/utils/plan-features';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import type { Subscription } from '@/lib/types/subscription';
@@ -41,7 +42,7 @@ export function SubscriptionStatus({
   const tPlans = useTranslations('subscription.plans');
   const { plan, status, periodEnd, cancelledAt } = subscription;
   const badge = STATUS_BADGE[status] ?? { variant: 'info' as const, key: status.toLowerCase() };
-  const features = plan.features ? plan.features.split(',').map((f) => f.trim()).filter(Boolean) : [];
+  const features = parsePlanFeatures(plan.features);
   const isCancelled = status === 'Cancelled';
 
   return (
