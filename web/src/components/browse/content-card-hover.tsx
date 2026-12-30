@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { Info, Play, Star, ThumbsUp } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -34,16 +34,13 @@ export default function ContentCardHover({ item, cardRef, onClose }: ContentCard
   const router = useRouter();
   const { isInWatchlist, add, remove, getWatchlistItemId } = useWatchlist();
 
-  const [align, setAlign] = useState<EdgeAlign>('center');
+  // The card is already on the page when this panel opens
+  const [align] = useState<EdgeAlign>(() => resolveAlignment(cardRef));
   const inList = isInWatchlist(item.contentId);
   const contentPath = item.contentType === 'Series'
     ? `/series/${item.contentId}`
     : `/movie/${item.contentId}`;
   const playbackPath = item.playbackHref ?? `/watch/${item.contentId}`;
-
-  useEffect(() => {
-    setAlign(resolveAlignment(cardRef));
-  }, [cardRef]);
 
   const handleWatchlist = () => {
     if (inList) {
