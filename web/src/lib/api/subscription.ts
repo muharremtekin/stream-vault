@@ -1,4 +1,5 @@
 import { apiClient } from '@/lib/api/client';
+import { getErrorStatus } from '@/lib/utils/error';
 import type {
   Plan,
   Subscription,
@@ -29,9 +30,18 @@ export async function subscribe(
   return response.data;
 }
 
-export async function getMySubscription(): Promise<Subscription> {
-  const response = await apiClient.get<Subscription>('/api/subscriptions/me');
-  return response.data;
+/**
+ * Null when the user has none. A 404 must not be an error here: React Query would
+ * keep showing the old subscription after it has expired.
+ */
+export async function getMySubscription(): Promise<Subscription | null> {
+  try {
+    const response = await apiClient.get<Subscription>('/api/subscriptions/me');
+    return response.data;
+  } catch (error: unknown) {
+    if (getErrorStatus(error) === 404) return null;
+    throw error;
+  }
 }
 
 /** See `subscribe` for `idempotencyKey`. */

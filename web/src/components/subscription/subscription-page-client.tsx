@@ -12,6 +12,7 @@ import { randomId } from '@/lib/utils/random-id';
 import { PlanCards } from '@/components/subscription/plan-cards';
 import { PaymentForm } from '@/components/subscription/payment-form';
 import { ActiveSubscriptionView } from '@/components/subscription/active-subscription-view';
+import { InvoiceTable } from '@/components/subscription/invoice-table';
 
 export function SubscriptionPageClient() {
   const t = useTranslations('subscription');
@@ -173,6 +174,7 @@ export function SubscriptionPageClient() {
           isSubmitting={isSubscribing}
         />
       )}
+      {invoices.length > 0 && <InvoiceTable invoices={invoices} isLoading={false} />}
     </div>
   );
 }

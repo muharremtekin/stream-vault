@@ -4,7 +4,7 @@ import { AxiosError } from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SubscriptionPageClient } from '@/components/subscription/subscription-page-client';
-import { changePlan, getMySubscription, subscribe } from '@/lib/api/subscription';
+import { changePlan, getInvoices, getMySubscription, subscribe } from '@/lib/api/subscription';
 import { useAuthStore } from '@/lib/stores/auth-store';
 
 vi.mock('next-intl', () => ({ useTranslations: () => (key: string) => key }));
@@ -74,7 +74,7 @@ beforeEach(() => {
   useAuthStore
     .getState()
     .setAuth({ id: 'u1', email: 'a@b.co', role: 'Free', profileCount: 0 }, 'access', 'refresh');
-  vi.mocked(getMySubscription).mockReset().mockRejectedValue(httpError(404));
+  vi.mocked(getMySubscription).mockReset().mockResolvedValue(null);
 });
 
 afterEach(() => {
@@ -85,6 +85,24 @@ afterEach(() => {
 });
 
 describe('SubscriptionPageClient', () => {
+  it('Abonelik yok — eski faturalar var — plan kartları ve faturalar görünür', async () => {
+    vi.mocked(getInvoices).mockResolvedValueOnce([
+      {
+        id: 'i1',
+        invoiceNumber: 'INV-1',
+        amount: 50,
+        currency: 'TRY',
+        periodStart: '2026-11-01T00:00:00Z',
+        periodEnd: '2026-12-01T00:00:00Z',
+        issuedAt: '2026-11-01T00:00:00Z',
+      } as never,
+    ]);
+    renderPage();
+
+    expect(await screen.findByText('INV-1')).toBeTruthy();
+    expect(await screen.findAllByRole('button', { name: /^(select|upgrade)$/ })).toHaveLength(2);
+  });
+
   it.each([
     ['yanıt gelmedi', undefined],
     ['sunucu hatası', 502],
@@ -106,7 +124,7 @@ describe('SubscriptionPageClient', () => {
   it('Ödeme — yanıt gelmedi — form dolu kalır', async () => {
     vi.mocked(subscribe).mockRejectedValue(httpError());
     vi.mocked(getMySubscription)
-      .mockRejectedValueOnce(httpError(404))
+      .mockResolvedValueOnce(null)
       .mockReturnValue(new Promise(() => {})); // the second answer is still on its way
     renderPage();
     await openPaymentForm();
