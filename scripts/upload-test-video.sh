@@ -296,7 +296,8 @@ fi
 section "7.3 — Error Scenarios"
 
 # Test: upload unsupported file type
-TMPFILE=$(mktemp /tmp/invalid-upload-XXXXXX.txt)
+TMPDIR_UPLOAD=$(mktemp -d /tmp/invalid-upload-XXXXXX)
+TMPFILE="$TMPDIR_UPLOAD/invalid.txt"
 echo "this is not a video file" > "$TMPFILE"
 
 ERR_RESP=$(curl -s -w "\n%{http_code}" -X POST "${API_URL}/api/stream/upload" \
@@ -305,7 +306,7 @@ ERR_RESP=$(curl -s -w "\n%{http_code}" -X POST "${API_URL}/api/stream/upload" \
   -F "file=@${TMPFILE};type=text/plain")
 
 ERR_STATUS=$(echo "$ERR_RESP" | tail -1)
-rm -f "$TMPFILE"
+rm -rf "$TMPDIR_UPLOAD"
 
 if [ "$ERR_STATUS" = "400" ]; then
   pass "Invalid file type rejected -> 400"

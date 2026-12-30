@@ -86,6 +86,8 @@ A microservices-based streaming platform backend built with .NET 8, Go, Rust, an
 - [Docker](https://docs.docker.com/get-docker/) (v20.10+)
 - [Docker Compose](https://docs.docker.com/compose/install/) (v2.0+)
 
+On a Mac with Apple Silicon, follow [docs/mac-setup.md](docs/mac-setup.md).
+
 ## Quick Start
 
 ```bash
@@ -200,8 +202,13 @@ Accounts already in the database keep their old password. To change it, delete t
 To work on one service without rebuilding its image, keep the rest of the stack in Docker and run that service from source:
 
 ```bash
-docker compose stop search-service          # free the port
-./scripts/run-local.sh search-service       # Git Bash on Windows
+docker compose stop search-service
+./scripts/run-local.sh search-service
+```
+
+Stopping the container frees its port. On Windows, run the script in Git Bash. Once the service is up, check it from another terminal:
+
+```bash
 curl http://localhost:5005/health/ready
 ```
 
@@ -2184,7 +2191,7 @@ If you see `port is already allocated` errors, check which process is using the 
 # Find process using a port
 lsof -i :5001
 
-# Or use netstat
+# Or, on Linux only
 netstat -tlnp | grep 5001
 ```
 
