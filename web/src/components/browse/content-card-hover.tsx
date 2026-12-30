@@ -3,11 +3,11 @@
 import { useEffect, useState } from 'react';
 
 import { Info, Play, Star, ThumbsUp } from 'lucide-react';
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 
 import { Button } from '@/components/ui/button';
+import { CoverImage } from '@/components/ui/cover-image';
 import GenreTags from '@/components/browse/genre-tags';
 import { useWatchlist } from '@/lib/hooks/use-watchlist';
 import type { ContentCardItem } from '@/lib/types/browse';
@@ -72,11 +72,7 @@ export default function ContentCardHover({ item, cardRef, onClose }: ContentCard
     >
       {/* Thumbnail */}
       <div className="relative aspect-video w-full bg-muted">
-        {item.thumbnailUrl ? (
-          <Image src={item.thumbnailUrl} alt={item.title} fill className="object-cover" />
-        ) : (
-          <div className="absolute inset-0 bg-gradient-to-br from-primary/20 to-muted" />
-        )}
+        <CoverImage src={item.thumbnailUrl} alt={item.title} sizes="288px" />
       </div>
 
       {/* Info section */}

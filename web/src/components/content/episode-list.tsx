@@ -1,11 +1,11 @@
 'use client';
 
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 
 import { Play } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
+import { CoverImage } from '@/components/ui/cover-image';
 import { cn } from '@/lib/utils/cn';
 import { buildEpisodeContentId } from '@/lib/utils/episode-content-id';
 import type { Episode } from '@/lib/types/catalog';
@@ -79,17 +79,7 @@ export default function EpisodeList({
         >
           {/* Thumbnail */}
           <div className="relative h-20 w-36 shrink-0 overflow-hidden rounded bg-muted">
-            {episode.thumbnailUrl ? (
-              <Image
-                src={episode.thumbnailUrl}
-                alt={episode.title}
-                fill
-                sizes="144px"
-                className="object-cover"
-              />
-            ) : (
-              <div className="absolute inset-0 bg-muted" />
-            )}
+            <CoverImage src={episode.thumbnailUrl} alt={episode.title} sizes="144px" />
             {/* Play overlay */}
             <div
               className={cn(
