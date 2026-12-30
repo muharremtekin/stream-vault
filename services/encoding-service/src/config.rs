@@ -60,6 +60,8 @@ pub struct EncodingConfig {
     pub ffmpeg_path: String,
     pub ffprobe_path: String,
     pub max_concurrent_jobs: usize,
+    pub max_concurrent_ffmpeg: usize,
+    pub ffmpeg_timeout_secs: u64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -118,6 +120,12 @@ fn validate(cfg: &Config) -> anyhow::Result<()> {
             u16::MAX
         );
     }
+    if cfg.encoding.max_concurrent_ffmpeg == 0 {
+        anyhow::bail!("encoding.max_concurrent_ffmpeg must be at least 1");
+    }
+    if cfg.encoding.ffmpeg_timeout_secs == 0 {
+        anyhow::bail!("encoding.ffmpeg_timeout_secs must be at least 1");
+    }
     Ok(())
 }
 
@@ -150,5 +158,18 @@ mod tests {
 
         let err = validate(&cfg).unwrap_err();
         assert!(err.to_string().contains("minio.secret_key"));
+    }
+
+    #[test]
+    fn load_with_zero_ffmpeg_limits_fails() {
+        let mut cfg = test_config();
+        cfg.encoding.max_concurrent_ffmpeg = 0;
+        let err = validate(&cfg).unwrap_err();
+        assert!(err.to_string().contains("encoding.max_concurrent_ffmpeg"));
+
+        let mut cfg = test_config();
+        cfg.encoding.ffmpeg_timeout_secs = 0;
+        let err = validate(&cfg).unwrap_err();
+        assert!(err.to_string().contains("encoding.ffmpeg_timeout_secs"));
     }
 }

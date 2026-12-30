@@ -311,14 +311,14 @@ async fn main() -> anyhow::Result<()> {
         client.deregister().await;
     }
 
-    // 2. Signal consumer to stop accepting new jobs
+    // 2. Signal consumer to return its jobs to the queue
     let _ = shutdown_tx.send(true);
 
     // 3. Signal HTTP and gRPC servers to stop accepting new connections
     let _ = http_shutdown_tx.send(());
     let _ = grpc_shutdown_tx.send(());
 
-    // 4. Wait for consumer to finish current job (60s timeout for encoding)
+    // 4. Wait for consumer (it may be in a reconnect backoff of up to 30s)
     tokio::select! {
         _ = consumer_handle => info!("consumer stopped"),
         _ = tokio::time::sleep(std::time::Duration::from_secs(60)) => {

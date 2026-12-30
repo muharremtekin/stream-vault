@@ -35,6 +35,9 @@ pub enum EncodingError {
     #[error("transcode error: {0}")]
     Transcode(String),
 
+    #[error("transcode timeout: {0}")]
+    TranscodeTimeout(String),
+
     #[error("ffmpeg not found or not executable")]
     FFmpegNotFound,
 
@@ -42,8 +45,8 @@ pub enum EncodingError {
     #[error("publish error: {0}")]
     Publish(String),
 
-    #[error("job was not started, the consumer is stopping")]
-    NotStarted,
+    #[error("job was interrupted, the consumer is stopping")]
+    Interrupted,
 
     #[error("internal error: {0}")]
     Internal(String),

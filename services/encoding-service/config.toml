@@ -40,6 +40,12 @@ ffmpeg_path = "/usr/bin/ffmpeg"
 ffprobe_path = "/usr/bin/ffprobe"
 # Maximum number of encoding pipelines allowed to run at once (must be >= 1).
 max_concurrent_jobs = 2
+# Maximum number of transcodes (ffmpeg processes) of all pipelines together (must be >= 1).
+max_concurrent_ffmpeg = 2
+# A single transcode is stopped after this time (must be >= 1), and the job fails without
+# another attempt. 4 hours leave room for a film; the consumer timeout of the queue gives
+# the whole job 24 hours.
+ffmpeg_timeout_secs = 14400
 
 [logging]
 level = "info"

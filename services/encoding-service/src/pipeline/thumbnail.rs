@@ -4,7 +4,7 @@ use tracing::info;
 
 use crate::error::{EncodingError, Result};
 
-use super::{ThumbnailFile, ThumbnailResult};
+use super::{stderr_tail, ThumbnailFile, ThumbnailResult};
 
 pub struct ThumbnailGenerator {
     ffmpeg_path: String,
@@ -82,6 +82,7 @@ impl ThumbnailGenerator {
                 "-y",
                 output_path.to_str().unwrap_or_default(),
             ])
+            .kill_on_drop(true)
             .output()
             .await
             .map_err(|e| {
@@ -89,10 +90,9 @@ impl ThumbnailGenerator {
             })?;
 
         if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
             return Err(EncodingError::Transcode(format!(
                 "frame extraction failed: {}",
-                stderr.chars().take(500).collect::<String>()
+                stderr_tail(&output.stderr, 500)
             )));
         }
 
@@ -122,6 +122,7 @@ impl ThumbnailGenerator {
                 "-y",
                 output_path.to_str().unwrap_or_default(),
             ])
+            .kill_on_drop(true)
             .output()
             .await
             .map_err(|e| {
@@ -129,10 +130,9 @@ impl ThumbnailGenerator {
             })?;
 
         if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
             return Err(EncodingError::Transcode(format!(
                 "thumbnail resize failed: {}",
-                stderr.chars().take(500).collect::<String>()
+                stderr_tail(&output.stderr, 500)
             )));
         }
 

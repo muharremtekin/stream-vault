@@ -357,6 +357,8 @@ services:
       context: .
       dockerfile: services/encoding-service/Dockerfile
     restart: unless-stopped
+    # Time to return the running jobs to the queue; Docker kills after 10s by default.
+    stop_grace_period: 90s
     environment:
       ENCODING_CONSUL__ADDRESS: *consul-address
       ENCODING_MINIO__ENDPOINT: *minio-endpoint

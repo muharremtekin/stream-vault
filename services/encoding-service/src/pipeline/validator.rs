@@ -60,6 +60,7 @@ impl Validator {
                 "-show_streams",
             ])
             .arg(source_path)
+            .kill_on_drop(true)
             .output()
             .await
             .map_err(|e| EncodingError::FFprobe(format!("failed to execute ffprobe: {}", e)))?;

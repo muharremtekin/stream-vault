@@ -45,7 +45,7 @@ impl PipelineOrchestrator {
         let temp_dir = PathBuf::from(&encoding_config.temp_dir);
         Self {
             validator: Validator::new(encoding_config.ffprobe_path.clone()),
-            transcoder: Transcoder::new(encoding_config.ffmpeg_path.clone(), temp_dir.clone()),
+            transcoder: Transcoder::new(encoding_config),
             thumbnail_gen: ThumbnailGenerator::new(encoding_config.ffmpeg_path.clone()),
             uploader: Uploader::new(
                 Arc::clone(&storage),
@@ -348,6 +348,8 @@ mod tests {
             ffmpeg_path: "ffmpeg".into(),
             ffprobe_path: "ffprobe".into(),
             max_concurrent_jobs: 1,
+            max_concurrent_ffmpeg: 1,
+            ffmpeg_timeout_secs: 60,
         }
     }
 
