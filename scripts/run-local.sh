@@ -139,7 +139,9 @@ set_dotnet() {
 }
 
 # run_go <directory> <command name>
+# Without cgo, as in the Dockerfiles. Then macOS needs no working C linker.
 run_go() {
+  set_env CGO_ENABLED 0
   WORK_DIR=$1
   COMMAND=(go run "./cmd/$2")
 }
