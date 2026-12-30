@@ -138,8 +138,16 @@ public class SubscriptionSyncConsumer : BackgroundService
                 break;
 
             case "subscription.cancelled":
+                // The plan stays usable until the period ends; subscription.expired removes it.
                 var cancelled = ReadData<SubscriptionCancelledMessage>(json);
-                await UpdateUserTierAsync(userRepository, cancelled.UserId, "Free", cancellationToken);
+                _logger.LogInformation(
+                    "Subscription of user {UserId} cancelled, tier kept until {PeriodEnd}",
+                    cancelled.UserId, cancelled.PeriodEnd);
+                break;
+
+            case "subscription.expired":
+                var expired = ReadData<SubscriptionExpiredMessage>(json);
+                await UpdateUserTierAsync(userRepository, expired.UserId, "Free", cancellationToken);
                 break;
 
             case "plan.changed":

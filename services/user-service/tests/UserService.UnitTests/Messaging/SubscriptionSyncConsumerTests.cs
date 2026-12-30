@@ -43,6 +43,7 @@ public class SubscriptionSyncConsumerTests
     [Theory]
     [InlineData("subscription.created", "subscription.subscription.created.json", SubscriptionTier.Basic)]
     [InlineData("plan.changed", "subscription.plan.changed.json", SubscriptionTier.Premium)]
+    [InlineData("subscription.expired", "subscription.subscription.expired.json", SubscriptionTier.Free)]
     public async Task HandleMessage_EnvelopePayload_UpdatesTier(
         string routingKey, string sample, SubscriptionTier expected)
     {
@@ -67,6 +68,20 @@ public class SubscriptionSyncConsumerTests
         Assert.Equal(SubscriptionTier.Premium, user.Role);
     }
 
+    [Fact]
+    public async Task HandleMessage_Cancelled_KeepsTier()
+    {
+        var user = GivenUser(SubscriptionTier.Premium);
+
+        await CreateConsumer().HandleMessageAsync(
+            "subscription.cancelled",
+            EventSamples.Read("subscription.subscription.cancelled.json"),
+            CancellationToken.None);
+
+        Assert.Equal(SubscriptionTier.Premium, user.Role);
+        _repository.Verify(r => r.UpdateAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     [Theory]
     [InlineData("Gold")]
     [InlineData("99")]
@@ -88,8 +103,8 @@ public class SubscriptionSyncConsumerTests
         var user = GivenUser(SubscriptionTier.Admin);
 
         await CreateConsumer().HandleMessageAsync(
-            "plan.changed",
-            EventSamples.Read("subscription.plan.changed.json"),
+            "subscription.expired",
+            EventSamples.Read("subscription.subscription.expired.json"),
             CancellationToken.None);
 
         Assert.Equal(SubscriptionTier.Admin, user.Role);

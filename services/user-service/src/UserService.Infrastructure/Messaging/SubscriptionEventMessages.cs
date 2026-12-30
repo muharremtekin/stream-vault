@@ -22,6 +22,14 @@ public record SubscriptionCancelledMessage(
     DateTime PeriodEnd
 ) : ISubscriptionMessage;
 
+public record SubscriptionExpiredMessage(
+    Guid SubscriptionId,
+    Guid UserId,
+    Guid PlanId,
+    DateTime PeriodEnd,
+    DateTime ExpiredAt
+) : ISubscriptionMessage;
+
 public record PlanChangedMessage(
     Guid SubscriptionId,
     Guid UserId,
