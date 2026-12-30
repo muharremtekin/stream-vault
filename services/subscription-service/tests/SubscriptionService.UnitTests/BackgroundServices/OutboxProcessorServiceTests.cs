@@ -2,6 +2,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
+using RabbitMQ.Client;
+using RabbitMQ.Client.Events;
+using RabbitMQ.Client.Exceptions;
 using SubscriptionService.Api.BackgroundServices;
 using SubscriptionService.Application.Interfaces;
 using SubscriptionService.Domain.Entities;
@@ -291,5 +294,35 @@ public class OutboxProcessorServiceTests
         await task;
 
         _publisherMock.Verify(p => p.PublishAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    public static TheoryData<Exception> ConnectionFailures => new()
+    {
+        new BrokerUnreachableException(new IOException("connection refused")),
+        new AlreadyClosedException(new ShutdownEventArgs(ShutdownInitiator.Peer, 320, "CONNECTION_FORCED")),
+        new TimeoutException("no confirm")
+    };
+
+    // ────────────────────────────────────────────────────────────────────────
+    // 6. Döngü sırasında bağlantı koparsa deneme hakkı harcanmaz, döngü biter
+    // ────────────────────────────────────────────────────────────────────────
+    [Theory]
+    [MemberData(nameof(ConnectionFailures))]
+    public async Task ProcessOutbox_WhenBrokerDown_DoesNotConsumeRetries(Exception failure)
+    {
+        SetupScopedRepository();
+        _outboxRepositoryMock.Setup(r => r.GetUnprocessedAsync(10, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new OutboxMessage { EventType = "first" }, new OutboxMessage { EventType = "second" }]);
+        _publisherMock.Setup(p => p.PublishAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(failure);
+
+        var service = CreateService();
+        await service.StartAsync(CancellationToken.None);
+        await service.StopAsync(CancellationToken.None);
+
+        _publisherMock.Verify(p => p.PublishAsync(It.IsAny<string>(), "first", It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.AtLeastOnce);
+        _publisherMock.Verify(p => p.PublishAsync(It.IsAny<string>(), "second", It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _outboxRepositoryMock.Verify(r => r.GetUnprocessedAsync(10, It.IsAny<CancellationToken>()), Times.AtLeastOnce);
+        _outboxRepositoryMock.VerifyNoOtherCalls();
     }
 }

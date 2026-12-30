@@ -3,6 +3,7 @@ using CatalogService.Application.Interfaces;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using RabbitMQ.Client.Exceptions;
 
 namespace CatalogService.Infrastructure.Messaging;
 
@@ -12,7 +13,8 @@ public class OutboxProcessor : BackgroundService
     private readonly IEventPublisher _publisher;
     private readonly ILogger<OutboxProcessor> _logger;
     private readonly TimeSpan _interval = TimeSpan.FromSeconds(5);
-    private const int MaxRetryCount = 3;
+    private const int MaxRetryCount = 10;
+    private const int MaxRetryDelaySeconds = 300;
 
     public OutboxProcessor(
         IServiceProvider serviceProvider,
@@ -69,7 +71,7 @@ public class OutboxProcessor : BackgroundService
         _logger.LogInformation("Catalog outbox processor stopped.");
     }
 
-    private async Task ProcessOutboxMessagesAsync(CancellationToken cancellationToken)
+    internal async Task ProcessOutboxMessagesAsync(CancellationToken cancellationToken)
     {
         using var scope = _serviceProvider.CreateScope();
         var outboxRepository = scope.ServiceProvider.GetRequiredService<IOutboxRepository>();
@@ -82,14 +84,6 @@ public class OutboxProcessor : BackgroundService
 
         foreach (var message in messages)
         {
-            if (message.RetryCount >= MaxRetryCount)
-            {
-                _logger.LogError(
-                    "Outbox message {MessageId} exceeded max retry count ({MaxRetry}). EventType: {EventType}",
-                    message.Id, MaxRetryCount, message.EventType);
-                continue;
-            }
-
             try
             {
                 await _publisher.PublishAsync(
@@ -103,13 +97,34 @@ public class OutboxProcessor : BackgroundService
                     "Published outbox message {MessageId} with routing key '{RoutingKey}'.",
                     message.Id, message.EventType);
             }
+            catch (Exception ex) when (ex is BrokerUnreachableException or AlreadyClosedException or TimeoutException)
+            {
+                // The connection failed, not the message, so its retries stay for real failures.
+                _logger.LogWarning(ex,
+                    "Connection problem at outbox message {MessageId}. Trying again in the next cycle.",
+                    message.Id);
+                return;
+            }
             catch (Exception ex)
             {
+                var retry = message.RetryCount + 1;
+                if (retry >= MaxRetryCount)
+                {
+                    _logger.LogError(ex,
+                        "Outbox message {MessageId} failed {MaxRetry} times. EventType: {EventType}. Moving to dead-letter.",
+                        message.Id, MaxRetryCount, message.EventType);
+
+                    await outboxRepository.MarkAsDeadLetterAsync(message.Id, ex.Message, cancellationToken);
+                    continue;
+                }
+
                 _logger.LogWarning(ex,
                     "Failed to publish outbox message {MessageId}. Retry {Retry}/{MaxRetry}.",
-                    message.Id, message.RetryCount + 1, MaxRetryCount);
+                    message.Id, retry, MaxRetryCount);
 
-                await outboxRepository.IncrementRetryAsync(message.Id, ex.Message, cancellationToken);
+                var delay = TimeSpan.FromSeconds(Math.Min(Math.Pow(2, retry), MaxRetryDelaySeconds));
+                await outboxRepository.IncrementRetryAsync(
+                    message.Id, ex.Message, DateTime.UtcNow.Add(delay), cancellationToken);
             }
         }
     }
