@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using UserService.Api.Controllers;
 using UserService.Application.Commands.LoginUser;
 using UserService.Application.Commands.RegisterUser;
 using UserService.Application.DTOs;
@@ -88,7 +89,7 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>
     }
 
     [Fact]
-    public async Task Login_WithInvalidPassword_ShouldReturn404NotFound()
+    public async Task Login_WithInvalidPassword_ReturnsUnauthorized()
     {
         // Arrange
         var email = $"wrongpass_{Guid.NewGuid():N}@example.com";
@@ -102,7 +103,34 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>
         var response = await _client.PostAsJsonAsync("/api/auth/login", loginCommand);
 
         // Assert
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Refresh_AfterLogout_ReturnsUnauthorized()
+    {
+        // Arrange
+        var registerResponse = await _client.PostAsJsonAsync(
+            "/api/auth/register",
+            new RegisterUserCommand($"logout_{Guid.NewGuid():N}@example.com", "P@ssword123!"));
+        var registered = await registerResponse.Content.ReadFromJsonAsync<AuthResponseDto>(JsonOptions);
+
+        // A refresh works before logout and replaces the token
+        var refreshResponse = await _client.PostAsJsonAsync(
+            "/api/auth/refresh", new RefreshTokenRequest(registered!.RefreshToken));
+        Assert.Equal(HttpStatusCode.OK, refreshResponse.StatusCode);
+        var refreshed = await refreshResponse.Content.ReadFromJsonAsync<AuthResponseDto>(JsonOptions);
+
+        var logoutResponse = await _client.PostAsJsonAsync(
+            "/api/auth/logout", new LogoutRequest(refreshed!.RefreshToken));
+        Assert.Equal(HttpStatusCode.NoContent, logoutResponse.StatusCode);
+
+        // Act
+        var response = await _client.PostAsJsonAsync(
+            "/api/auth/refresh", new RefreshTokenRequest(refreshed.RefreshToken));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     [Fact]
