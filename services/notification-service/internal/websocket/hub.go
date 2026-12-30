@@ -17,6 +17,7 @@ type Hub struct {
 	register   chan *Client
 	unregister chan *Client
 	done       chan struct{}
+	stopped    chan struct{}
 	mu         sync.RWMutex
 	maxPerUser int
 }
@@ -28,6 +29,7 @@ func NewHub(maxConnectionsPerUser int) *Hub {
 		register:   make(chan *Client),
 		unregister: make(chan *Client),
 		done:       make(chan struct{}),
+		stopped:    make(chan struct{}),
 		maxPerUser: maxConnectionsPerUser,
 	}
 }
@@ -39,6 +41,8 @@ func (h *Hub) Register() chan<- *Client {
 
 // Run processes register/unregister events. Must be run as a goroutine.
 func (h *Hub) Run() {
+	defer close(h.stopped)
+
 	for {
 		select {
 		case <-h.done:
@@ -70,16 +74,7 @@ func (h *Hub) Run() {
 
 		case client := <-h.unregister:
 			h.mu.Lock()
-			if conns, ok := h.clients[client.UserID]; ok {
-				if _, exists := conns[client]; exists {
-					delete(conns, client)
-					close(client.send)
-					if len(conns) == 0 {
-						delete(h.clients, client.UserID)
-					}
-					metrics.NotificationWSActiveConnections.Dec()
-				}
-			}
+			h.removeLocked(client)
 			h.mu.Unlock()
 			log.Debug().
 				Str("user_id", client.UserID).
@@ -87,6 +82,21 @@ func (h *Hub) Run() {
 				Msg("websocket client unregistered")
 		}
 	}
+}
+
+// removeLocked forgets a client and closes its send channel. It does nothing for
+// a client that is already gone. The caller must hold h.mu for writing.
+func (h *Hub) removeLocked(client *Client) {
+	conns := h.clients[client.UserID]
+	if !conns[client] {
+		return
+	}
+	delete(conns, client)
+	if len(conns) == 0 {
+		delete(h.clients, client.UserID)
+	}
+	close(client.send)
+	metrics.NotificationWSActiveConnections.Dec()
 }
 
 // SendToUser sends a message to all connections of a specific user.
@@ -97,24 +107,16 @@ func (h *Hub) SendToUser(userID string, msg *Message) {
 		return
 	}
 
-	h.mu.RLock()
-	conns := h.clients[userID]
-	h.mu.RUnlock()
+	// Held for the whole loop: nobody may close a send channel while we write to it.
+	h.mu.Lock()
+	defer h.mu.Unlock()
 
-	for client := range conns {
+	for client := range h.clients[userID] {
 		select {
 		case client.send <- data:
 			metrics.NotificationWSMessagesSentTotal.Inc()
 		default:
-			h.mu.Lock()
-			if _, ok := h.clients[userID]; ok {
-				delete(h.clients[userID], client)
-				close(client.send)
-				if len(h.clients[userID]) == 0 {
-					delete(h.clients, userID)
-				}
-			}
-			h.mu.Unlock()
+			h.removeLocked(client)
 		}
 	}
 }
@@ -160,9 +162,10 @@ func (h *Hub) UserClientCount(userID string) int {
 }
 
 // Close signals the hub to shut down. It sends WebSocket close frames
-// (1001 Going Away) to all connected clients and stops the Run loop.
+// (1001 Going Away) to all connected clients and waits until the Run loop has stopped.
 func (h *Hub) Close() {
 	close(h.done)
+	<-h.stopped
 }
 
 // Unregister sends the client to the unregister channel, or returns
@@ -179,12 +182,15 @@ func (h *Hub) closeAllClients() {
 	defer h.mu.Unlock()
 
 	closeMsg := websocket.FormatCloseMessage(websocket.CloseGoingAway, "server shutting down")
-	for userID, conns := range h.clients {
+	// One deadline for all clients, so that stuck ones cannot add up and hold the shutdown.
+	deadline := time.Now().Add(writeWait)
+	for _, conns := range h.clients {
 		for client := range conns {
-			client.conn.SetWriteDeadline(time.Now().Add(writeWait))
-			client.conn.WriteMessage(websocket.CloseMessage, closeMsg)
-			close(client.send)
+			// WritePump may be writing too, and only WriteControl is safe next to it.
+			if err := client.conn.WriteControl(websocket.CloseMessage, closeMsg, deadline); err != nil {
+				log.Debug().Err(err).Str("user_id", client.UserID).Msg("websocket close frame not sent")
+			}
+			h.removeLocked(client)
 		}
-		delete(h.clients, userID)
 	}
 }
