@@ -1,4 +1,4 @@
-using System.Text.Json;
+using CatalogService.Application.Events;
 using CatalogService.Application.Interfaces;
 using CatalogService.Domain.Entities;
 using CatalogService.Domain.Enums;
@@ -38,28 +38,24 @@ public class CreateSeriesHandler : IRequestHandler<CreateSeriesCommand, string>
 
         await _seriesRepository.AddAsync(series, cancellationToken);
 
-        var outboxMessage = new OutboxMessage
+        var outboxMessage = CatalogEvents.Created(new
         {
-            EventType = "content.created",
-            Payload = JsonSerializer.Serialize(new
-            {
-                eventId = Guid.NewGuid().ToString(),
-                eventType = "content.created",
-                timestamp = DateTime.UtcNow.ToString("O"),
-                source = "catalog-service",
-                correlationId = Guid.NewGuid().ToString(),
-                data = new
-                {
-                    contentId = series.Id,
-                    contentType = "series",
-                    title = series.Title,
-                    genres = series.Genres,
-                    releaseYear = series.ReleaseYear,
-                    creator = series.Creator
-                }
-            }),
-            CreatedAt = DateTime.UtcNow
-        };
+            contentId = series.Id,
+            contentType = "series",
+            title = series.Title ?? string.Empty,
+            originalTitle = string.Empty,
+            description = series.Description ?? string.Empty,
+            genres = series.Genres ?? [],
+            tags = Array.Empty<string>(),
+            castNames = series.Cast.Select(c => c.Name),
+            director = series.Creator ?? string.Empty,
+            creator = series.Creator ?? string.Empty,
+            releaseYear = series.ReleaseYear,
+            maturityRating = series.MaturityRating.ToString(),
+            thumbnailUrl = series.ThumbnailUrl ?? string.Empty,
+            bannerUrl = series.BannerUrl ?? string.Empty,
+            durationSeconds = 0
+        });
 
         await _outboxRepository.AddAsync(outboxMessage, cancellationToken);
 

@@ -241,10 +241,14 @@ services:
           memory: 128M
 
   user-service:
-    build: ./services/user-service
+    build:
+      context: ./services/user-service
+      additional_contexts:
+        proto: ./proto
     restart: unless-stopped
     environment:
-      ASPNETCORE_URLS: http://+:8080
+      Kestrel__Endpoints__Http__Url: http://+:8080
+      Kestrel__Endpoints__Grpc__Url: http://+:50056
       ConnectionStrings__DefaultConnection: Host=postgres;Database=streamvault_users;Username=${POSTGRES_USER:-streamvault};Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       Jwt__Secret: *jwt-secret
       Consul__Address: *consul-url
@@ -496,6 +500,7 @@ services:
       NOTIFICATION_RABBITMQ_URL: *rabbitmq-url
       NOTIFICATION_CONSUL_ADDRESS: *consul-address
       NOTIFICATION_JWT_SECRET: *jwt-secret
+      NOTIFICATION_USER_SERVICE_GRPC_ADDR: user-service:50056
       NOTIFICATION_SMTP_HOST: mailpit
       NOTIFICATION_SMTP_PORT: "1025"
       NOTIFICATION_OTEL_ENABLED: "${TRACING_ENABLED:-false}"

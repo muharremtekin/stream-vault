@@ -39,7 +39,10 @@ func (cs *CachedSearcher) Search(ctx context.Context, req model.SearchRequest) (
 		return nil, err
 	}
 
-	cs.cache.SetSearchResult(ctx, req, resp)
+	// An empty answer is not kept: content that is indexed a moment later would stay hidden.
+	if resp.TotalCount > 0 {
+		cs.cache.SetSearchResult(ctx, req, resp)
+	}
 
 	if req.Query != "" {
 		cs.cache.TrackSearch(ctx, req.Query)
@@ -62,6 +65,8 @@ func (cs *CachedSearcher) Autocomplete(ctx context.Context, req model.Autocomple
 		return nil, err
 	}
 
-	cs.cache.SetAutocompleteResult(ctx, req, resp)
+	if len(resp.Suggestions) > 0 {
+		cs.cache.SetAutocompleteResult(ctx, req, resp)
+	}
 	return resp, nil
 }

@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using UserService.Api.Filters;
+using UserService.Api.Grpc;
 using UserService.Api.Middleware;
 using UserService.Application.Behaviors;
 using UserService.Application.Commands.RegisterUser;
@@ -78,6 +79,8 @@ builder.Services.AddControllers(options =>
     options.JsonSerializerOptions.Converters.Add(
         new JsonStringEnumConverter(System.Text.Json.JsonNamingPolicy.CamelCase));
 });
+
+builder.Services.AddGrpc();
 
 // Swagger / OpenAPI
 builder.Services.AddEndpointsApiExplorer();
@@ -241,6 +244,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapGrpcService<UserGrpcService>();
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/ready", new HealthCheckOptions
 {

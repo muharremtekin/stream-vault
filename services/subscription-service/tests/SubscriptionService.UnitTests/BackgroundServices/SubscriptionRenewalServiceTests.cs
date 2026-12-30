@@ -88,12 +88,12 @@ public class SubscriptionRenewalServiceTests
                 It.IsAny<IReadOnlyCollection<Guid>>(),
                 It.IsAny<DateTime>(),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(1);
+            .ReturnsAsync([new Subscription { Id = dueSubscriptions[1].Id }]);
         _subscriptionRepositoryMock
             .Setup(repository => repository.UpdateRenewalBatchAsync(
                 It.IsAny<IReadOnlyCollection<SubscriptionRenewalUpdate>>(),
                 It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
+            .ReturnsAsync([new Subscription { Id = dueSubscriptions[0].Id }]);
         _outboxRepositoryMock
             .Setup(repository => repository.AddAsync(It.IsAny<OutboxMessage>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
@@ -122,9 +122,42 @@ public class SubscriptionRenewalServiceTests
                 && renewals.Single().NewPeriodEnd == dueSubscriptions[0].PeriodEnd.AddDays(30)),
             It.IsAny<CancellationToken>()), Times.AtLeastOnce);
         _outboxRepositoryMock.Verify(repository => repository.AddAsync(
-            It.Is<OutboxMessage>(message => message.EventType == "subscription.renewed"),
+            It.Is<OutboxMessage>(message => message.EventType == "subscription.renewed"
+                && message.Payload.Contains("\"eventType\":\"subscription.subscription.renewed\"")
+                && message.Payload.Contains("\"correlationId\":")),
             It.IsAny<CancellationToken>()), Times.AtLeastOnce);
         _unitOfWorkMock.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.AtLeastOnce);
+    }
+
+    [Fact]
+    public async Task ProcessExpiredSubscriptions_FullBatchThatChangesNothing_IsNotReadAgainAtOnce()
+    {
+        var batch = Enumerable.Range(0, 2)
+            .Select(_ => new ExpiredSubscriptionBatchItem { Id = Guid.NewGuid(), AutoRenew = false })
+            .ToList();
+
+        SetupScopedServices();
+        _subscriptionRepositoryMock
+            .SetupSequence(repository => repository.GetExpiredSubscriptionsAsync(2, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(batch)
+            .ReturnsAsync([]);
+        _subscriptionRepositoryMock
+            .Setup(repository => repository.ExpireSubscriptionsAsync(
+                It.IsAny<IReadOnlyCollection<Guid>>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var options = Options.Create(new SubscriptionRenewalOptions { IntervalSeconds = 60, BatchSize = 2 });
+        var service = new SubscriptionRenewalService(_serviceProviderMock.Object, _loggerMock.Object, options);
+
+        await service.StartAsync(CancellationToken.None);
+        await Task.Delay(200);
+        await service.StopAsync(CancellationToken.None);
+
+        _subscriptionRepositoryMock.Verify(repository => repository.GetExpiredSubscriptionsAsync(
+            2, It.IsAny<CancellationToken>()), Times.Once);
+        _unitOfWorkMock.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -172,7 +205,7 @@ public class SubscriptionRenewalServiceTests
             .Setup(repository => repository.UpdateRenewalBatchAsync(
                 It.IsAny<IReadOnlyCollection<SubscriptionRenewalUpdate>>(),
                 It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
+            .ReturnsAsync([new Subscription()]);
         _outboxRepositoryMock
             .Setup(repository => repository.AddAsync(It.IsAny<OutboxMessage>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);

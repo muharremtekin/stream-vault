@@ -33,6 +33,7 @@ type EncodingResult struct {
 	Duration    int64            `json:"duration_seconds"`
 	Error       string           `json:"error_message,omitempty"`
 	CompletedAt string           `json:"completed_at"`
+	RequestedBy string           `json:"requested_by,omitempty"`
 }
 
 type EncodingOutput struct {
@@ -173,6 +174,36 @@ func (c *Consumer) Stop() {
 
 var consumeTracer = otel.Tracer("streaming-service/messaging")
 
+// decodeResult reads an enveloped result, or the flat form still waiting in the queue.
+func decodeResult(body []byte) (EncodingResult, error) {
+	var envelope struct {
+		EventID       string          `json:"eventId"`
+		EventType     string          `json:"eventType"`
+		Timestamp     string          `json:"timestamp"`
+		Source        string          `json:"source"`
+		CorrelationID string          `json:"correlationId"`
+		Data          json.RawMessage `json:"data"`
+	}
+	var result EncodingResult
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return result, err
+	}
+	if envelope.Data == nil {
+		err := json.Unmarshal(body, &result)
+		return result, err
+	}
+	if err := json.Unmarshal(envelope.Data, &result); err != nil {
+		return result, err
+	}
+
+	result.EventID = envelope.EventID
+	result.EventType = envelope.EventType
+	result.Timestamp = envelope.Timestamp
+	result.Source = envelope.Source
+	result.CorrelationID = envelope.CorrelationID
+	return result, nil
+}
+
 func (c *Consumer) handleResult(ctx context.Context, msg amqp.Delivery) {
 	// Extract trace context from AMQP headers.
 	ctx = telemetry.ExtractAMQP(ctx, msg.Headers)
@@ -186,8 +217,8 @@ func (c *Consumer) handleResult(ctx context.Context, msg amqp.Delivery) {
 	)
 	defer span.End()
 
-	var result EncodingResult
-	if err := json.Unmarshal(msg.Body, &result); err != nil {
+	result, err := decodeResult(msg.Body)
+	if err != nil {
 		log.Error().Err(err).Msg("failed to unmarshal encoding result")
 		span.RecordError(err)
 		msg.Nack(false, false)

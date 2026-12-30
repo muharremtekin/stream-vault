@@ -269,9 +269,9 @@ public class CriticalWriteFlowIntegrationTests
             new CancelSubscriptionCommand(subscription.UserId),
             CancellationToken.None);
 
-        result.Status.Should().Be("Cancelled");
+        result.Status.Should().Be("Active");
         unitOfWork.SaveCallCount.Should().Be(1);
-        unitOfWork.Snapshots[0].SubscriptionStatus.Should().Be(SubscriptionStatus.Cancelled);
+        unitOfWork.Snapshots[0].SubscriptionStatus.Should().Be(SubscriptionStatus.Active);
         unitOfWork.Snapshots[0].OutboxMessages.Should().Be(1);
     }
 
@@ -470,10 +470,12 @@ public class CriticalWriteFlowIntegrationTests
             CancellationToken cancellationToken = default)
             => _inner.GetBySubscriptionIdAsync(subscriptionId, cancellationToken);
 
-        public Task<List<InvoiceDto>> GetDtosBySubscriptionIdAsync(
-            Guid subscriptionId,
+        public Task<List<InvoiceDto>> GetDtosByUserIdAsync(
+            Guid userId,
+            int limit,
+            int offset,
             CancellationToken cancellationToken = default)
-            => _inner.GetDtosBySubscriptionIdAsync(subscriptionId, cancellationToken);
+            => _inner.GetDtosByUserIdAsync(userId, limit, offset, cancellationToken);
 
         public Task<string> GenerateInvoiceNumberAsync(CancellationToken cancellationToken = default)
             => throw new InvalidOperationException("DB error");

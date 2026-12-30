@@ -38,16 +38,6 @@ public class SubscriptionRepository : ISubscriptionRepository
             cancellationToken);
     }
 
-    public async Task<Guid?> GetActiveSubscriptionIdByUserIdAsync(
-        Guid userId,
-        CancellationToken cancellationToken = default)
-    {
-        return await _context.Subscriptions
-            .AsNoTracking()
-            .Where(s => s.UserId == userId && s.Status == SubscriptionStatus.Active)
-            .Select(s => (Guid?)s.Id)
-            .FirstOrDefaultAsync(cancellationToken);
-    }
 
     public async Task<SubscriptionDto?> GetActiveDtoByUserIdAsync(
         Guid userId,
@@ -124,44 +114,50 @@ public class SubscriptionRepository : ISubscriptionRepository
             .ToListAsync(cancellationToken);
     }
 
-    public Task UpdateRenewalBatchAsync(
+    public async Task<List<Subscription>> UpdateRenewalBatchAsync(
         IReadOnlyCollection<SubscriptionRenewalUpdate> renewals,
         CancellationToken cancellationToken = default)
     {
-        foreach (var renewal in renewals)
+        var updates = renewals.ToDictionary(r => r.SubscriptionId);
+        var ids = updates.Keys.ToList();
+        var now = DateTime.UtcNow;
+
+        var due = await _context.Subscriptions
+            .Where(s => ids.Contains(s.Id)
+                && s.Status == SubscriptionStatus.Active
+                && s.AutoRenew
+                && s.PeriodEnd <= now)
+            .ToListAsync(cancellationToken);
+
+        foreach (var subscription in due)
         {
-            var subscription = new Subscription { Id = renewal.SubscriptionId };
-
-            _context.Subscriptions.Attach(subscription);
-
+            var renewal = updates[subscription.Id];
             subscription.PeriodStart = renewal.NewPeriodStart;
             subscription.PeriodEnd = renewal.NewPeriodEnd;
             subscription.UpdatedAt = renewal.UpdatedAtUtc;
-
-            _context.Entry(subscription).Property(s => s.PeriodStart).IsModified = true;
-            _context.Entry(subscription).Property(s => s.PeriodEnd).IsModified = true;
-            _context.Entry(subscription).Property(s => s.UpdatedAt).IsModified = true;
         }
 
-        return Task.CompletedTask;
+        return due;
     }
 
-    public async Task<int> ExpireSubscriptionsAsync(
+    public async Task<List<Subscription>> ExpireSubscriptionsAsync(
         IReadOnlyCollection<Guid> subscriptionIds,
-        DateTime updatedAtUtc,
+        DateTime expiredAtUtc,
         CancellationToken cancellationToken = default)
     {
-        if (subscriptionIds.Count == 0)
+        var due = await _context.Subscriptions
+            .Where(s => subscriptionIds.Contains(s.Id)
+                && s.Status == SubscriptionStatus.Active
+                && !s.AutoRenew
+                && s.PeriodEnd <= expiredAtUtc)
+            .ToListAsync(cancellationToken);
+
+        foreach (var subscription in due)
         {
-            return 0;
+            subscription.Status = SubscriptionStatus.Expired;
+            subscription.UpdatedAt = expiredAtUtc;
         }
 
-        return await _context.Subscriptions
-            .Where(s => subscriptionIds.Contains(s.Id))
-            .ExecuteUpdateAsync(
-                setters => setters
-                    .SetProperty(s => s.Status, SubscriptionStatus.Expired)
-                    .SetProperty(s => s.UpdatedAt, updatedAtUtc),
-                cancellationToken);
+        return due;
     }
 }

@@ -111,7 +111,7 @@ func (c *ContentConsumer) handleMessage(ctx context.Context, msg amqp.Delivery) 
 		Str("correlation_id", event.CorrelationID).
 		Msg("received content event")
 
-	if event.EventType != "content.created" {
+	if event.EventType != "catalog.content.created" {
 		log.Warn().Str("event_type", event.EventType).Msg("unexpected content event type")
 		msg.Nack(false, false)
 		return
@@ -119,7 +119,7 @@ func (c *ContentConsumer) handleMessage(ctx context.Context, msg amqp.Delivery) 
 
 	var data model.ContentCreatedData
 	if err := json.Unmarshal(event.Data, &data); err != nil {
-		log.Error().Err(err).Str("event_id", event.EventID).Msg("failed to unmarshal content.created data")
+		log.Error().Err(err).Str("event_id", event.EventID).Msg("failed to unmarshal catalog.content.created data")
 		msg.Nack(false, false)
 		return
 	}

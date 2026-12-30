@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"strings"
+	"net/http"
 
 	"github.com/rs/zerolog/log"
 	"go.opentelemetry.io/otel"
@@ -28,41 +28,88 @@ func NewIndexer(client *Client) *Indexer {
 	return &Indexer{client: client}
 }
 
-// IndexDocument indexes or updates a single document.
-func (ix *Indexer) IndexDocument(ctx context.Context, doc model.SearchDocument) error {
-	ctx, span := esIndexTracer.Start(ctx, "elasticsearch.index",
-		trace.WithAttributes(
-			attribute.String("db.system", "elasticsearch"),
-			attribute.String("db.operation", "index"),
-			attribute.String("db.elasticsearch.index", ix.client.indexName),
-			attribute.String("db.elasticsearch.doc_id", doc.ID),
-		),
-	)
+// UpsertDocument creates a document, or updates the catalog fields of an existing one.
+func (ix *Indexer) UpsertDocument(ctx context.Context, doc model.SearchDocument) error {
+	ctx, span := ix.startUpdateSpan(ctx, doc.ID)
 	defer span.End()
 
-	body, err := json.Marshal(doc)
+	full, err := json.Marshal(doc)
 	if err != nil {
 		return fmt.Errorf("marshalling document: %w", err)
 	}
 
-	res, err := ix.client.es.Index(
+	var partial map[string]json.RawMessage
+	if err := json.Unmarshal(full, &partial); err != nil {
+		return fmt.Errorf("building partial document: %w", err)
+	}
+	// These are owned by other events, so a redelivered created event must not reset them.
+	for _, field := range []string{"view_count", "video_status", "average_rating", "rating_count", "created_at"} {
+		delete(partial, field)
+	}
+
+	body, err := json.Marshal(map[string]interface{}{"doc": partial, "upsert": json.RawMessage(full)})
+	if err != nil {
+		return fmt.Errorf("marshalling upsert request: %w", err)
+	}
+
+	if _, err := ix.update(ctx, doc.ID, body); err != nil {
+		return fmt.Errorf("indexing document %s: %w", doc.ID, err)
+	}
+
+	log.Debug().Str("id", doc.ID).Str("title", doc.Title).Msg("document indexed")
+	return nil
+}
+
+// UpdateDocument changes the given fields of an existing document. A missing document is not an error.
+func (ix *Indexer) UpdateDocument(ctx context.Context, id string, fields map[string]interface{}) error {
+	ctx, span := ix.startUpdateSpan(ctx, id)
+	defer span.End()
+
+	body, err := json.Marshal(map[string]interface{}{"doc": fields})
+	if err != nil {
+		return fmt.Errorf("marshalling update request: %w", err)
+	}
+
+	status, err := ix.update(ctx, id, body)
+	if status == http.StatusNotFound {
+		log.Warn().Str("id", id).Msg("document not in index, update skipped")
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("updating document %s: %w", id, err)
+	}
+	return nil
+}
+
+func (ix *Indexer) startUpdateSpan(ctx context.Context, id string) (context.Context, trace.Span) {
+	return esIndexTracer.Start(ctx, "elasticsearch.update",
+		trace.WithAttributes(
+			attribute.String("db.system", "elasticsearch"),
+			attribute.String("db.operation", "update"),
+			attribute.String("db.elasticsearch.index", ix.client.indexName),
+			attribute.String("db.elasticsearch.doc_id", id),
+		),
+	)
+}
+
+// update calls the _update API. The status is returned so callers can accept a 404.
+func (ix *Indexer) update(ctx context.Context, id string, body []byte) (int, error) {
+	res, err := ix.client.es.Update(
 		ix.client.indexName,
+		id,
 		bytes.NewReader(body),
-		ix.client.es.Index.WithContext(ctx),
-		ix.client.es.Index.WithDocumentID(doc.ID),
+		ix.client.es.Update.WithContext(ctx),
 	)
 	if err != nil {
-		return fmt.Errorf("indexing document %s: %w", doc.ID, err)
+		return 0, err
 	}
 	defer res.Body.Close()
 
 	if res.IsError() {
 		respBody, _ := io.ReadAll(res.Body)
-		return fmt.Errorf("indexing document %s: status %d, body: %s", doc.ID, res.StatusCode, string(respBody))
+		return res.StatusCode, fmt.Errorf("status %d, body: %s", res.StatusCode, string(respBody))
 	}
-
-	log.Debug().Str("id", doc.ID).Str("title", doc.Title).Msg("document indexed")
-	return nil
+	return res.StatusCode, nil
 }
 
 // BulkIndex indexes multiple documents in a single bulk request.
@@ -184,32 +231,18 @@ func (ix *Indexer) DeleteDocument(ctx context.Context, id string) error {
 
 // IncrementViewCount atomically increments the view_count field of a document.
 func (ix *Indexer) IncrementViewCount(ctx context.Context, id string) error {
-	ctx, span := esIndexTracer.Start(ctx, "elasticsearch.update",
-		trace.WithAttributes(
-			attribute.String("db.system", "elasticsearch"),
-			attribute.String("db.operation", "update"),
-			attribute.String("db.elasticsearch.index", ix.client.indexName),
-			attribute.String("db.elasticsearch.doc_id", id),
-		),
-	)
+	ctx, span := ix.startUpdateSpan(ctx, id)
 	defer span.End()
 
-	script := `{"script":{"source":"ctx._source.view_count += 1","lang":"painless"},"upsert":{"view_count":1}}`
+	script := `{"script":{"source":"ctx._source.view_count += 1","lang":"painless"}}`
 
-	res, err := ix.client.es.Update(
-		ix.client.indexName,
-		id,
-		strings.NewReader(script),
-		ix.client.es.Update.WithContext(ctx),
-	)
+	status, err := ix.update(ctx, id, []byte(script))
+	if status == http.StatusNotFound {
+		log.Warn().Str("id", id).Msg("document not in index, view count skipped")
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("incrementing view count for %s: %w", id, err)
-	}
-	defer res.Body.Close()
-
-	if res.IsError() {
-		respBody, _ := io.ReadAll(res.Body)
-		return fmt.Errorf("incrementing view count for %s: status %d, body: %s", id, res.StatusCode, string(respBody))
 	}
 
 	log.Debug().Str("id", id).Msg("view count incremented")

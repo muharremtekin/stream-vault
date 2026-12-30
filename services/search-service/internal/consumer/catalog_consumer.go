@@ -149,8 +149,10 @@ func (c *CatalogConsumer) handleMessage(ctx context.Context, msg amqp.Delivery) 
 		Msg("received catalog event")
 
 	switch event.EventType {
-	case "catalog.content.created", "catalog.content.updated":
-		c.handleContentUpsert(ctx, event, msg)
+	case "catalog.content.created":
+		c.handleContentCreated(ctx, event, msg)
+	case "catalog.content.updated":
+		c.handleContentUpdated(ctx, event, msg)
 	case "catalog.content.deleted":
 		c.handleContentDelete(ctx, event, msg)
 	default:
@@ -159,7 +161,7 @@ func (c *CatalogConsumer) handleMessage(ctx context.Context, msg amqp.Delivery) 
 	}
 }
 
-func (c *CatalogConsumer) handleContentUpsert(ctx context.Context, event model.Event, msg amqp.Delivery) {
+func (c *CatalogConsumer) handleContentCreated(ctx context.Context, event model.Event, msg amqp.Delivery) {
 	var data model.ContentEventData
 	if err := json.Unmarshal(event.Data, &data); err != nil {
 		log.Error().Err(err).Str("event_id", event.EventID).Msg("failed to unmarshal content data")
@@ -167,8 +169,14 @@ func (c *CatalogConsumer) handleContentUpsert(ctx context.Context, event model.E
 		return
 	}
 
+	if data.ID == "" {
+		log.Error().Str("event_id", event.EventID).Msg("content event without contentId")
+		msg.Nack(false, false)
+		return
+	}
+
 	doc := data.ToSearchDocument()
-	if err := c.indexer.IndexDocument(ctx, doc); err != nil {
+	if err := c.indexer.UpsertDocument(ctx, doc); err != nil {
 		log.Error().Err(err).Str("content_id", data.ID).Msg("failed to index document")
 		msg.Nack(false, true)
 		return
@@ -180,10 +188,46 @@ func (c *CatalogConsumer) handleContentUpsert(ctx context.Context, event model.E
 	msg.Ack(false)
 }
 
+func (c *CatalogConsumer) handleContentUpdated(ctx context.Context, event model.Event, msg amqp.Delivery) {
+	var data model.ContentUpdateData
+	if err := json.Unmarshal(event.Data, &data); err != nil {
+		log.Error().Err(err).Str("event_id", event.EventID).Msg("failed to unmarshal content update data")
+		msg.Nack(false, false)
+		return
+	}
+
+	if data.ID == "" {
+		log.Error().Str("event_id", event.EventID).Msg("content event without contentId")
+		msg.Nack(false, false)
+		return
+	}
+
+	// Episodes have no document of their own, and their status is not the series' status.
+	if data.ContentType == "episode" {
+		msg.Ack(false)
+		return
+	}
+
+	if err := c.indexer.UpdateDocument(ctx, data.ID, data.ToPartialDocument()); err != nil {
+		log.Error().Err(err).Str("content_id", data.ID).Msg("failed to update document")
+		msg.Nack(false, true)
+		return
+	}
+
+	log.Info().Str("content_id", data.ID).Msg("content update processed")
+	msg.Ack(false)
+}
+
 func (c *CatalogConsumer) handleContentDelete(ctx context.Context, event model.Event, msg amqp.Delivery) {
 	var data model.DeleteEventData
 	if err := json.Unmarshal(event.Data, &data); err != nil {
 		log.Error().Err(err).Str("event_id", event.EventID).Msg("failed to unmarshal delete data")
+		msg.Nack(false, false)
+		return
+	}
+
+	if data.ID == "" {
+		log.Error().Str("event_id", event.EventID).Msg("content event without contentId")
 		msg.Nack(false, false)
 		return
 	}

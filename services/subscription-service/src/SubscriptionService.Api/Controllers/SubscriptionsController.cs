@@ -76,6 +76,7 @@ public class SubscriptionsController : ControllerBase
     [ProducesResponseType(typeof(CancelSubscriptionResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> CancelSubscription(CancellationToken cancellationToken)
     {
         if (!TryGetUserId(out var userId))
@@ -88,13 +89,15 @@ public class SubscriptionsController : ControllerBase
     [HttpGet("me/invoices")]
     [ProducesResponseType(typeof(List<InvoiceDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> GetInvoices(CancellationToken cancellationToken)
+    public async Task<IActionResult> GetInvoices(
+        [FromQuery] int limit = 20,
+        [FromQuery] int offset = 0,
+        CancellationToken cancellationToken = default)
     {
         if (!TryGetUserId(out var userId))
             return Unauthorized(new { error = "X-User-Id header is missing or invalid." });
 
-        var invoices = await _mediator.Send(new GetInvoicesQuery(userId), cancellationToken);
+        var invoices = await _mediator.Send(new GetInvoicesQuery(userId, limit, offset), cancellationToken);
         return Ok(invoices);
     }
 

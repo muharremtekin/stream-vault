@@ -39,14 +39,18 @@ public class InvoiceRepository : IInvoiceRepository
             .ToListAsync(cancellationToken);
     }
 
-    public async Task<List<InvoiceDto>> GetDtosBySubscriptionIdAsync(
-        Guid subscriptionId,
+    public async Task<List<InvoiceDto>> GetDtosByUserIdAsync(
+        Guid userId,
+        int limit,
+        int offset,
         CancellationToken cancellationToken = default)
     {
         return await _context.Invoices
             .AsNoTracking()
-            .Where(i => i.SubscriptionId == subscriptionId)
+            .Where(i => i.Subscription.UserId == userId)
             .OrderByDescending(i => i.IssuedAt)
+            .Skip(offset)
+            .Take(limit)
             .Select(i => new InvoiceDto
             {
                 Id = i.Id,

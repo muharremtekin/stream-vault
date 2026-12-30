@@ -82,7 +82,7 @@ public class EncodingResultConsumer : BackgroundService
 
                 _logger.LogDebug("Received encoding result: {Json}", json);
 
-                var message = JsonSerializer.Deserialize<EncodingResultMessage>(json);
+                var message = Parse(json);
                 if (message is null)
                 {
                     _logger.LogWarning("Failed to deserialize encoding result message");
@@ -117,6 +117,31 @@ public class EncodingResultConsumer : BackgroundService
         var tcs = new TaskCompletionSource();
         stoppingToken.Register(() => tcs.TrySetResult());
         await tcs.Task;
+    }
+
+    // Results arrive in the event envelope (rule 3.4). Messages queued before that are flat.
+    internal static EncodingResultMessage? Parse(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+
+        if (root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty("data", out var data) ||
+            data.ValueKind != JsonValueKind.Object)
+        {
+            return root.Deserialize<EncodingResultMessage>();
+        }
+
+        var message = data.Deserialize<EncodingResultMessage>()!;
+        message.EventId = Text("eventId");
+        message.EventType = Text("eventType");
+        message.Timestamp = Text("timestamp");
+        message.Source = Text("source");
+        message.CorrelationId = Text("correlationId");
+        return message;
+
+        string? Text(string name) =>
+            root.TryGetProperty(name, out var value) ? value.GetString() : null;
     }
 
     /// <returns>False when the result can never be applied: unknown status, invalid data or missing content.</returns>

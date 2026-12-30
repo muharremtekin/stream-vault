@@ -216,6 +216,59 @@ public class EncodingResultConsumerTests
             Times.Once);
     }
 
+    [Theory]
+    [InlineData("encoding.job.completed.json", "completed")]
+    [InlineData("encoding.job.failed.json", "failed")]
+    public void Parse_EnvelopeSample_Decodes(string sampleName, string status)
+    {
+        var message = EncodingResultConsumer.Parse(EventSamples.Read(sampleName));
+
+        Assert.NotNull(message);
+        Assert.Equal($"encoding.job.{status}", message.EventType);
+        Assert.Equal("7b0f3d6e-4a51-4c7e-9a43-0d6c1f0c2b11", message.EventId);
+        Assert.Equal("4bf92f3577b34da6a3ce929d0e0e4736", message.CorrelationId);
+        Assert.Equal("encoding-service", message.Source);
+        Assert.Equal("e5a1b2c3-0d4e-4f5a-8b6c-7d8e9f0a1b2c", message.JobId);
+        Assert.Equal("65f1c0a2b3d4e5f601234567", message.ContentId);
+        Assert.Equal(status, message.Status);
+        Assert.Equal("2026-12-30T10:15:30Z", message.CompletedAt);
+
+        if (status == "completed")
+        {
+            Assert.Equal(120, message.DurationSeconds);
+            Assert.Equal(2800, Assert.Single(message.Outputs).BitrateKbps);
+        }
+        else
+        {
+            Assert.Equal("unsupported codec", message.ErrorMessage);
+        }
+    }
+
+    [Fact]
+    public void Parse_LegacyFlat_Decodes()
+    {
+        var message = EncodingResultConsumer.Parse("""
+            {
+              "event_id": "evt-001",
+              "event_type": "encoding.job.completed",
+              "correlation_id": "job-001",
+              "job_id": "job-001",
+              "content_id": "movie-123",
+              "status": "completed",
+              "outputs": [{ "quality": "720p", "bitrate_kbps": 2800 }],
+              "duration_seconds": 120
+            }
+            """);
+
+        Assert.NotNull(message);
+        Assert.Equal("evt-001", message.EventId);
+        Assert.Equal("job-001", message.CorrelationId);
+        Assert.Equal("movie-123", message.ContentId);
+        Assert.Equal("completed", message.Status);
+        Assert.Equal(120, message.DurationSeconds);
+        Assert.Equal(2800, Assert.Single(message.Outputs).BitrateKbps);
+    }
+
     private static EncodingResultMessage CreateCompletedMessage() => new()
     {
         EventId = "evt-001",

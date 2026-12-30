@@ -5,10 +5,18 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/streamvault/notification-service/internal/metrics"
 	"github.com/streamvault/notification-service/internal/store"
 )
+
+// EmailResolver looks up the e-mail address of a user. A gRPC NotFound or
+// InvalidArgument status means the user has no address.
+type EmailResolver interface {
+	Email(ctx context.Context, userID string) (string, error)
+}
 
 // Dispatcher routes notifications to the appropriate channels based on user preferences.
 type Dispatcher struct {
@@ -17,6 +25,7 @@ type Dispatcher struct {
 	emailSender *EmailSender
 	pushSender  *PushSender
 	inAppSender *InAppSender
+	emails      EmailResolver
 }
 
 // NewDispatcher creates a new Dispatcher.
@@ -26,6 +35,7 @@ func NewDispatcher(
 	emailSender *EmailSender,
 	pushSender *PushSender,
 	inAppSender *InAppSender,
+	emails EmailResolver,
 ) *Dispatcher {
 	return &Dispatcher{
 		notifStore:  notifStore,
@@ -33,6 +43,7 @@ func NewDispatcher(
 		emailSender: emailSender,
 		pushSender:  pushSender,
 		inAppSender: inAppSender,
+		emails:      emails,
 	}
 }
 
@@ -74,38 +85,36 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req *DispatchRequest) (*store
 			continue
 		}
 
-		status := "sent"
+		delivery := "sent"
 		switch ch {
 		case "email":
 			if req.EmailHTMLBody != "" && d.emailSender != nil {
-				if err := d.emailSender.Send(req.UserID+"@streamvault.com", req.EmailSubject, req.EmailHTMLBody); err != nil {
-					status = "failed"
-				}
+				delivery = d.sendEmail(ctx, req)
 			} else {
-				status = "skipped"
+				delivery = "skipped"
 			}
 		case "push":
 			if d.pushSender != nil {
 				if err := d.pushSender.Send(req.UserID, req.Title, req.Body); err != nil {
-					status = "failed"
+					delivery = "failed"
 				}
 			}
 		case "inapp":
 			// In-app delivery happens after the notification is saved (below).
-			status = "pending"
+			delivery = "pending"
 		}
 
-		if status == "sent" {
+		if delivery == "sent" {
 			metrics.NotificationSentTotal.WithLabelValues(ch, req.Category).Inc()
-		} else if status == "failed" {
+		} else if delivery == "failed" {
 			metrics.NotificationFailedTotal.WithLabelValues(ch, "send_error").Inc()
 		}
 
 		cs := store.ChannelStatus{
 			Channel: ch,
-			Status:  status,
+			Status:  delivery,
 		}
-		if status == "sent" {
+		if delivery == "sent" {
 			cs.SentAt = now
 		}
 		channelStatuses = append(channelStatuses, cs)
@@ -143,6 +152,25 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req *DispatchRequest) (*store
 		Msg("notification dispatched")
 
 	return notification, nil
+}
+
+// sendEmail sends the request to the user's registered address and returns the
+// delivery status of the channel.
+func (d *Dispatcher) sendEmail(ctx context.Context, req *DispatchRequest) string {
+	address, err := d.emails.Email(ctx, req.UserID)
+	switch code := status.Code(err); {
+	case code == codes.NotFound || code == codes.InvalidArgument || (err == nil && address == ""):
+		log.Warn().Str("user_id", req.UserID).Msg("no e-mail address for user, skipping e-mail")
+		return "skipped"
+	case err != nil:
+		log.Error().Str("user_id", req.UserID).Str("code", code.String()).Msg("failed to look up e-mail address")
+		return "failed"
+	}
+
+	if err := d.emailSender.Send(address, req.EmailSubject, req.EmailHTMLBody); err != nil {
+		return "failed"
+	}
+	return "sent"
 }
 
 // BroadcastDispatch creates and broadcasts a notification to all connected users.

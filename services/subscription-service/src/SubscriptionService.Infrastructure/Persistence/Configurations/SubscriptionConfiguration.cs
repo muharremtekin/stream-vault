@@ -62,8 +62,10 @@ public class SubscriptionConfiguration : IEntityTypeConfiguration<Subscription>
             .HasColumnName("auto_renew")
             .IsRequired();
 
+        // A save that read the row before it was cancelled must not renew or change it.
         builder.Property(s => s.CancelledAt)
-            .HasColumnName("cancelled_at");
+            .HasColumnName("cancelled_at")
+            .IsConcurrencyToken();
 
         builder.Property(s => s.CreatedAt)
             .HasColumnName("created_at")

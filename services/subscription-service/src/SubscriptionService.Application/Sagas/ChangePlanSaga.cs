@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using SubscriptionService.Application.Events;
 using SubscriptionService.Application.Interfaces;
 using SubscriptionService.Domain.Entities;
 using SubscriptionService.Domain.Enums;
@@ -153,7 +154,7 @@ public class ChangePlanSaga
             }
 
             // Stays a 409; compensation has already returned any charge.
-            if (ex is IdempotencyConflictException)
+            if (ex is IdempotencyConflictException or SubscriptionCancelledException)
                 throw;
 
             throw new PaymentFailedException(
@@ -184,6 +185,9 @@ public class ChangePlanSaga
 
         if (subscription.Status != SubscriptionStatus.Active)
             throw new InvalidOperationException("Only active subscriptions can change plans.");
+
+        if (subscription.CancelledAt is not null)
+            throw new SubscriptionCancelledException("A cancelled subscription cannot change plans.");
 
         if (subscription.PlanId == newPlanId)
             throw new InvalidOperationException("Subscription is already on this plan.");
@@ -302,7 +306,7 @@ public class ChangePlanSaga
         await _outboxRepository.AddAsync(new OutboxMessage
         {
             EventType = "plan.changed",
-            Payload = JsonSerializer.Serialize(planChangedEvent),
+            Payload = EventEnvelope.Serialize("subscription.plan.changed", planChangedEvent),
             CreatedAt = now
         }, cancellationToken);
 
@@ -318,7 +322,7 @@ public class ChangePlanSaga
         await _outboxRepository.AddAsync(new OutboxMessage
         {
             EventType = "subscription.payment.processed",
-            Payload = JsonSerializer.Serialize(paymentEvent),
+            Payload = EventEnvelope.Serialize("subscription.payment.processed", paymentEvent),
             CreatedAt = now
         }, cancellationToken);
 

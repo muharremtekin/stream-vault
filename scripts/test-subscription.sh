@@ -436,10 +436,10 @@ else
 fi
 
 CANCEL_STATUS=$(echo "$BODY" | jq -r '.status // empty' 2>/dev/null)
-if [ "$CANCEL_STATUS" = "Cancelled" ]; then
-  pass "Cancel result status = Cancelled"
+if [ "$CANCEL_STATUS" = "Active" ]; then
+  pass "Cancel result status = Active (until period end)"
 else
-  fail "Cancel result status = '${CANCEL_STATUS}' (expected Cancelled)"
+  fail "Cancel result status = '${CANCEL_STATUS}' (expected Active)"
 fi
 
 CANCELLED_AT=$(echo "$BODY" | jq -r '.cancelledAt // empty' 2>/dev/null)
@@ -467,13 +467,49 @@ BODY=$(echo "$RESP" | sed '$d')
 
 if [ "$STATUS" = "200" ]; then
   CURRENT_STATUS=$(echo "$BODY" | jq -r '.status // empty' 2>/dev/null)
-  if [ "$CURRENT_STATUS" = "Cancelled" ]; then
-    pass "Subscription status = Cancelled (still viewable until period end)"
+  if [ "$CURRENT_STATUS" = "Active" ]; then
+    pass "Subscription status = Active (until period end)"
   else
-    fail "Subscription status = '${CURRENT_STATUS}' (expected Cancelled)"
+    fail "Subscription status = '${CURRENT_STATUS}' (expected Active)"
+  fi
+
+  if [ "$(echo "$BODY" | jq -r '.cancelledAt // empty' 2>/dev/null)" != "" ] \
+    && [ "$(echo "$BODY" | jq -r '.autoRenew' 2>/dev/null)" = "false" ]; then
+    pass "Subscription is marked as cancelled and will not renew"
+  else
+    fail "Expected cancelledAt to be set and autoRenew = false"
   fi
 else
   fail "GET /api/subscriptions/me -> HTTP ${STATUS} (expected 200)"
+fi
+
+# Nothing may be changed or bought again before the period ends
+STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST "${API_URL}/api/subscriptions/me/cancel" \
+  -H "Authorization: Bearer ${TOKEN1}")
+if [ "$STATUS" = "409" ]; then
+  pass "Second cancel -> 409"
+else
+  fail "Second cancel -> HTTP ${STATUS} (expected 409)"
+fi
+
+STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X PUT "${API_URL}/api/subscriptions/me/plan" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ${TOKEN1}" \
+  -d "{\"newPlanId\": \"${PREMIUM_PLAN_ID}\", \"cardNumber\": \"${SUCCESS_CARD}\"}")
+if [ "$STATUS" = "409" ]; then
+  pass "Plan change after cancel -> 409"
+else
+  fail "Plan change after cancel -> HTTP ${STATUS} (expected 409)"
+fi
+
+STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST "${API_URL}/api/subscriptions" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ${TOKEN1}" \
+  -d "{\"planId\": \"${STANDARD_PLAN_ID}\", \"cardNumber\": \"${SUCCESS_CARD}\"}")
+if [ "$STATUS" = "409" ]; then
+  pass "New subscription before period end -> 409"
+else
+  fail "New subscription before period end -> HTTP ${STATUS} (expected 409)"
 fi
 
 # ── Invoice History ──────────────────────────────────────
@@ -491,7 +527,7 @@ else
   fail "GET /api/subscriptions/me/invoices -> HTTP ${STATUS} (expected 200)"
 fi
 
-INVOICE_COUNT=$(echo "$BODY" | jq 'length' 2>/dev/null || echo "0")
+INVOICE_COUNT=$(echo "$BODY" | jq 'if type == "array" then length else 0 end' 2>/dev/null || echo "0")
 if [ "$INVOICE_COUNT" -ge 1 ]; then
   pass "Invoice count = ${INVOICE_COUNT} (>= 1)"
 else
@@ -521,10 +557,10 @@ fi
 # ── Tier Sync Event ──────────────────────────────────────
 section "8.3 — Subscription Event -> User Tier Sync"
 
-info "Checking if user tier updated via subscription.events..."
-info "Polling /api/users/me for up to 15 seconds..."
+info "Checking that the cancelled user keeps the plan's tier..."
+info "Polling /api/users/me for 15 seconds..."
 
-TIER_UPDATED=false
+TIER_KEPT=true
 for i in $(seq 1 5); do
   sleep 3
   ME_RESP=$(curl -s "${API_URL}/api/users/me" -H "Authorization: Bearer ${TOKEN1}")
@@ -536,18 +572,17 @@ for i in $(seq 1 5); do
 
   info "  Attempt ${i}/5: user role = '${USER_ROLE}'"
 
-  # After cancellation, the user tier should be updated
-  # (either still showing the last plan tier or Free after cancel event)
-  if [ "$USER_ROLE" = "Free" ] || [ "$USER_ROLE" = "Basic" ]; then
-    TIER_UPDATED=true
+  # Free here would mean the cancel event took the paid period away
+  if [ "$USER_ROLE" = "Free" ]; then
+    TIER_KEPT=false
     break
   fi
 done
 
-if [ "$TIER_UPDATED" = "true" ]; then
-  pass "User tier updated via subscription event (role = ${USER_ROLE})"
+if [ "$TIER_KEPT" = "true" ] && [ "$USER_ROLE" = "Basic" ]; then
+  pass "User keeps the tier until period end (role = ${USER_ROLE})"
 else
-  fail "User tier not updated within 15 seconds (role = ${USER_ROLE})"
+  fail "User tier = '${USER_ROLE}' after cancel (expected Basic until period end)"
 fi
 
 # ── Summary ──────────────────────────────────────────────

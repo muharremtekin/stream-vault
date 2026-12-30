@@ -119,6 +119,12 @@ func (c *RatingConsumer) handleMessage(ctx context.Context, msg amqp.Delivery) {
 		return
 	}
 
+	if data.ContentID == "" {
+		log.Error().Str("event_id", event.EventID).Msg("rating event without contentId")
+		msg.Nack(false, false)
+		return
+	}
+
 	rating := data.Rating
 	interaction := &model.Interaction{
 		UserID:          data.UserID,

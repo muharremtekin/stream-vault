@@ -157,6 +157,12 @@ func (c *WatchConsumer) handleMessage(ctx context.Context, msg amqp.Delivery) {
 		return
 	}
 
+	if data.ContentID == "" {
+		log.Error().Str("event_id", event.EventID).Msg("watch event without contentId")
+		msg.Nack(false, false)
+		return
+	}
+
 	if err := c.indexer.IncrementViewCount(ctx, data.ContentID); err != nil {
 		log.Error().Err(err).Str("content_id", data.ContentID).Msg("failed to increment view count in ES")
 		msg.Nack(false, true)

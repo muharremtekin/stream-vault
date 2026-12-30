@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Moq;
+using SubscriptionService.UnitTests.Events;
 using Xunit;
 using SubscriptionService.Application.Interfaces;
 using SubscriptionService.Application.Sagas;
@@ -150,6 +151,54 @@ public class ChangePlanSagaTests
             It.Is<OutboxMessage>(m => m.EventType == "plan.changed"),
             It.IsAny<CancellationToken>()), Times.Once);
         _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task ChangePlan_Success_OutboxPayloadMatchesSample()
+    {
+        SetupUpgrade();
+        var messages = new List<OutboxMessage>();
+        _outboxRepo.Setup(r => r.AddAsync(It.IsAny<OutboxMessage>(), It.IsAny<CancellationToken>()))
+            .Callback<OutboxMessage, CancellationToken>((message, _) => messages.Add(message));
+
+        await _saga.ExecuteAsync(_subscriptionId, _premiumPlanId, CardNumber, null, CancellationToken.None);
+
+        EventSample.ShouldMatch(
+            messages.Single(m => m.EventType == "plan.changed").Payload,
+            "subscription.plan.changed");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_CancelledSubscription_IsRefusedWithoutCharge()
+    {
+        SetupUpgrade();
+        _activeSubscription.CancelledAt = DateTime.UtcNow;
+
+        var act = () => _saga.ExecuteAsync(
+            _subscriptionId, _premiumPlanId, CardNumber, null, CancellationToken.None);
+
+        await act.Should().ThrowAsync<SubscriptionCancelledException>();
+        _payGateway.Verify(g => g.ChargeAsync(
+            It.IsAny<string>(), It.IsAny<decimal>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _activeSubscription.PlanId.Should().Be(_standardPlanId);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_CancelledWhileCharging_RefundsAndThrowsConflict()
+    {
+        SetupUpgrade();
+        _unitOfWork.SetupSequence(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(1)
+            .ThrowsAsync(new SubscriptionCancelledException("cancelled"))
+            .ReturnsAsync(1)
+            .ReturnsAsync(1);
+
+        var act = () => _saga.ExecuteAsync(
+            _subscriptionId, _premiumPlanId, CardNumber, null, CancellationToken.None);
+
+        await act.Should().ThrowAsync<SubscriptionCancelledException>();
+        _payGateway.Verify(g => g.RefundAsync(
+            "txn_upgrade", It.IsAny<decimal>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

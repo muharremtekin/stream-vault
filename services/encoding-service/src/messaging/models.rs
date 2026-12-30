@@ -36,6 +36,8 @@ pub struct EncodingResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_message: Option<String>,
     pub completed_at: String,
+    #[serde(default)]
+    pub requested_by: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -93,6 +95,7 @@ mod tests {
             duration_seconds: 120,
             error_message: None,
             completed_at: "2024-01-15T10:35:00Z".into(),
+            requested_by: "user-789".into(),
         };
 
         let json = serde_json::to_string(&result).unwrap();
@@ -118,6 +121,7 @@ mod tests {
             duration_seconds: 0,
             error_message: Some("unsupported codec".into()),
             completed_at: "2024-01-15T10:35:00Z".into(),
+            requested_by: "user-789".into(),
         };
 
         let json = serde_json::to_string(&result).unwrap();
@@ -148,5 +152,6 @@ mod tests {
         assert_eq!(result.source, "encoding-service");
         assert_eq!(result.correlation_id, "abc-123");
         assert_eq!(result.job_id, "abc-123");
+        assert!(result.requested_by.is_empty());
     }
 }

@@ -60,21 +60,23 @@ export function ActiveSubscriptionView({
         isCancelling={isCancelling}
       />
 
-      <div id="plan-cards-section">
-        <h3 className="mb-4 text-lg font-semibold text-foreground">
-          {t('plans.changePlan')}
-        </h3>
-        <PlanCards
-          plans={plans}
-          currentTier={currentTier}
-          onSelectPlan={onSelectPlan}
-          isLoading={isLoadingPlans}
-        />
-      </div>
+      {subscription.cancelledAt == null && (
+        <div id="plan-cards-section">
+          <h3 className="mb-4 text-lg font-semibold text-foreground">
+            {t('plans.changePlan')}
+          </h3>
+          <PlanCards
+            plans={plans}
+            currentTier={currentTier}
+            onSelectPlan={onSelectPlan}
+            isLoading={isLoadingPlans}
+          />
+        </div>
+      )}
 
       <InvoiceTable invoices={invoices} isLoading={false} />
 
-      {changePlan && (
+      {changePlan && subscription.cancelledAt == null && (
         <ChangePlanModal
           isOpen={isChangePlanOpen}
           onClose={onChangePlanClose}

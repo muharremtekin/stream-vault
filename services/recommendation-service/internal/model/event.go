@@ -14,7 +14,7 @@ type Event struct {
 
 // ContentEventData carries content fields from catalog events.
 type ContentEventData struct {
-	ID            string   `json:"id"`
+	ID            string   `json:"contentId"`
 	Title         string   `json:"title"`
 	ContentType   string   `json:"contentType"`
 	Genres        []string `json:"genres"`
@@ -29,7 +29,7 @@ type ContentEventData struct {
 type WatchEventData struct {
 	UserID        string  `json:"userId"`
 	ContentID     string  `json:"contentId"`
-	CompletionPct float64 `json:"completionPct,omitempty"`
+	CompletionPct float64 `json:"completionPercentage,omitempty"`
 }
 
 // RatingEventData carries user rating data.

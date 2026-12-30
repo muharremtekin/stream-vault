@@ -1,35 +1,30 @@
 using MediatR;
 using SubscriptionService.Application.DTOs;
 using SubscriptionService.Application.Interfaces;
-using SubscriptionService.Domain.Exceptions;
 
 namespace SubscriptionService.Application.Queries.GetInvoices;
 
-public record GetInvoicesQuery(Guid UserId) : IRequest<List<InvoiceDto>>;
+public record GetInvoicesQuery(
+    Guid UserId,
+    int Limit = 20,
+    int Offset = 0
+) : IRequest<List<InvoiceDto>>;
 
 public class GetInvoicesHandler : IRequestHandler<GetInvoicesQuery, List<InvoiceDto>>
 {
-    private readonly ISubscriptionRepository _subscriptionRepository;
     private readonly IInvoiceRepository _invoiceRepository;
 
-    public GetInvoicesHandler(
-        ISubscriptionRepository subscriptionRepository,
-        IInvoiceRepository invoiceRepository)
+    public GetInvoicesHandler(IInvoiceRepository invoiceRepository)
     {
-        _subscriptionRepository = subscriptionRepository;
         _invoiceRepository = invoiceRepository;
     }
 
     public async Task<List<InvoiceDto>> Handle(GetInvoicesQuery request, CancellationToken cancellationToken)
     {
-        var subscriptionId = await _subscriptionRepository.GetActiveSubscriptionIdByUserIdAsync(
+        return await _invoiceRepository.GetDtosByUserIdAsync(
             request.UserId,
-            cancellationToken);
-        if (!subscriptionId.HasValue)
-            throw new SubscriptionNotFoundException(request.UserId);
-
-        return await _invoiceRepository.GetDtosBySubscriptionIdAsync(
-            subscriptionId.Value,
+            request.Limit,
+            request.Offset,
             cancellationToken);
     }
 }

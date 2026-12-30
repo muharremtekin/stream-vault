@@ -22,6 +22,11 @@ public class SubscriptionUnitOfWork : ISubscriptionUnitOfWork
         {
             return await _context.SaveChangesAsync(cancellationToken);
         }
+        catch (DbUpdateConcurrencyException ex) when (ex.Entries.Any(e => e.Entity is Subscription))
+        {
+            _context.ChangeTracker.Clear();
+            throw new SubscriptionCancelledException("The subscription was cancelled in the meantime.", ex);
+        }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException
         {
             SqlState: PostgresErrorCodes.UniqueViolation,

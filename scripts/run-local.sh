@@ -127,10 +127,13 @@ set_tracing() {
   fi
 }
 
-# set_dotnet <port>
+# set_dotnet [port]
+# No port: the service takes its addresses from Kestrel:Endpoints.
 set_dotnet() {
   set_env ASPNETCORE_ENVIRONMENT Development
-  set_env ASPNETCORE_URLS "http://localhost:$1"
+  if [[ -n ${1:-} ]]; then
+    set_env ASPNETCORE_URLS "http://localhost:$1"
+  fi
   set_rabbitmq_url RabbitMQ__ConnectionString
   set_tracing OpenTelemetry__Enabled
 }
@@ -165,7 +168,9 @@ case $SERVICE in
     # Same as docker-compose.override.yml: seed the demo accounts.
     set_env Seed__DemoUsers true
     set_secret Seed__DemoPassword SEED_DEMO_PASSWORD
-    set_dotnet 8080
+    set_env Kestrel__Endpoints__Http__Url http://localhost:8080
+    set_env Kestrel__Endpoints__Grpc__Url http://localhost:50056
+    set_dotnet
     run_dotnet services/user-service UserService
     ;;
   catalog-service)

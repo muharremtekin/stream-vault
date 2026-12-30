@@ -29,10 +29,10 @@ RUN dotnet publish CatalogService.Api/CatalogService.Api.csproj \
 FROM build AS test
 WORKDIR /src
 COPY tests/ /tests/
+# Event samples for the contract tests: --build-context proto=../../proto
+COPY --from=proto events /proto/events
 RUN dotnet test /tests/CatalogService.UnitTests/CatalogService.UnitTests.csproj \
-    --no-restore \
-    --verbosity normal \
-    || true
+    --verbosity normal
 
 # ---------------------------------------------------------------------------
 # Stage 3: Runtime

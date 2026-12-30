@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using SubscriptionService.Application.Events;
 using SubscriptionService.Application.Interfaces;
 using SubscriptionService.Domain.Entities;
 using SubscriptionService.Domain.Enums;
@@ -336,7 +337,7 @@ public class SubscriptionSaga
         await _outboxRepository.AddAsync(new OutboxMessage
         {
             EventType = "subscription.created",
-            Payload = JsonSerializer.Serialize(subscriptionEvent),
+            Payload = EventEnvelope.Serialize("subscription.subscription.created", subscriptionEvent),
             CreatedAt = now
         }, cancellationToken);
 
@@ -352,7 +353,7 @@ public class SubscriptionSaga
         await _outboxRepository.AddAsync(new OutboxMessage
         {
             EventType = "subscription.payment.processed",
-            Payload = JsonSerializer.Serialize(paymentEvent),
+            Payload = EventEnvelope.Serialize("subscription.payment.processed", paymentEvent),
             CreatedAt = now
         }, cancellationToken);
 

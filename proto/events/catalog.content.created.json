@@ -1,0 +1,33 @@
+{
+  "eventId": "7b0f3d6e-4a51-4c7e-9a43-0d6c1f0c2b11",
+  "eventType": "catalog.content.created",
+  "timestamp": "2026-12-30T10:15:30Z",
+  "source": "catalog-service",
+  "correlationId": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "data": {
+    "contentId": "65f1c0a2b3d4e5f601234567",
+    "contentType": "movie",
+    "title": "Interstellar",
+    "originalTitle": "Interstellar",
+    "description": "A team travels through a wormhole to find a new home for humanity.",
+    "genres": [
+      "SciFi",
+      "Drama"
+    ],
+    "tags": [
+      "space",
+      "time"
+    ],
+    "castNames": [
+      "Matthew McConaughey",
+      "Anne Hathaway"
+    ],
+    "director": "Christopher Nolan",
+    "creator": "",
+    "releaseYear": 2014,
+    "maturityRating": "PG13",
+    "thumbnailUrl": "https://cdn.example.com/interstellar/thumb.jpg",
+    "bannerUrl": "https://cdn.example.com/interstellar/banner.jpg",
+    "durationSeconds": 10140
+  }
+}

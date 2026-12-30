@@ -2,6 +2,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Moq;
+using SubscriptionService.UnitTests.Events;
 using Xunit;
 using SubscriptionService.Application.Interfaces;
 using SubscriptionService.Application.Sagas;
@@ -129,6 +130,26 @@ public class SubscriptionSagaTests
         _outboxRepo.Verify(r => r.AddAsync(
             It.Is<OutboxMessage>(m => m.EventType == "subscription.payment.processed"),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateSubscription_Success_OutboxPayloadMatchesSample()
+    {
+        var messages = new List<OutboxMessage>();
+        _outboxRepo.Setup(r => r.AddAsync(It.IsAny<OutboxMessage>(), It.IsAny<CancellationToken>()))
+            .Callback<OutboxMessage, CancellationToken>((message, _) => messages.Add(message));
+
+        await _saga.ExecuteAsync(_userId, _planId, CardNumber, null, CancellationToken.None);
+
+        EventSample.ShouldMatch(
+            messages.Single(m => m.EventType == "subscription.created").Payload,
+            "subscription.subscription.created");
+
+        using var payment = JsonDocument.Parse(
+            messages.Single(m => m.EventType == "subscription.payment.processed").Payload);
+        payment.RootElement.EnumerateObject().Select(p => p.Name).Should()
+            .BeEquivalentTo("eventId", "eventType", "timestamp", "source", "correlationId", "data");
+        payment.RootElement.GetProperty("data").GetProperty("userId").GetGuid().Should().Be(_userId);
     }
 
     [Fact]

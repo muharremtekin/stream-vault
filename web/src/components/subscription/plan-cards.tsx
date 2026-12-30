@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 
 import { formatCurrency } from '@/lib/utils/format';
 import { cn } from '@/lib/utils/cn';
+import { parsePlanFeatures } from '@/lib/utils/plan-features';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -66,9 +67,7 @@ export function PlanCards({ plans, currentTier, onSelectPlan, isLoading }: PlanC
         const planOrder = TIER_ORDER[plan.tier] ?? 0;
         const isUpgrade = planOrder > currentOrder;
         const isPopular = plan.tier === 'Standard';
-        const features = plan.features
-          ? plan.features.split(',').map((f) => f.trim()).filter(Boolean)
-          : [];
+        const features = parsePlanFeatures(plan.features);
 
         return (
           <div

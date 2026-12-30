@@ -14,6 +14,8 @@ STREAMING_GO_OUT_DIR="$STREAMING_SERVICE_DIR/proto"
 SEARCH_SERVICE_DIR="$(cd "$(dirname "$0")/.." && pwd)/services/search-service"
 SEARCH_GO_OUT_DIR="$SEARCH_SERVICE_DIR/proto"
 RECOMMENDATION_SERVICE_DIR="$(cd "$(dirname "$0")/.." && pwd)/services/recommendation-service"
+NOTIFICATION_SERVICE_DIR="$(cd "$(dirname "$0")/.." && pwd)/services/notification-service"
+NOTIFICATION_GO_OUT_DIR="$NOTIFICATION_SERVICE_DIR/proto"
 
 echo "=== StreamVault Proto Generator ==="
 echo "Proto source:       $PROTO_DIR"
@@ -22,6 +24,7 @@ echo "Go output (stream): $STREAMING_GO_OUT_DIR"
 echo "Go output (search): $SEARCH_GO_OUT_DIR"
 RECOMMENDATION_GO_OUT_DIR="$RECOMMENDATION_SERVICE_DIR/proto"
 echo "Go output (rec):    $RECOMMENDATION_GO_OUT_DIR"
+echo "Go output (notif):  $NOTIFICATION_GO_OUT_DIR"
 
 # Check dependencies
 command -v protoc >/dev/null 2>&1 || { echo "ERROR: protoc is not installed"; exit 1; }
@@ -87,6 +90,27 @@ if [ -d "$SEARCH_SERVICE_DIR" ]; then
   done
 else
   echo "  Search service not found at $SEARCH_SERVICE_DIR. Skipping."
+fi
+
+# Generate Go code for notification service (only the user proto)
+echo "[1.8/3] Generating Go code for notification service..."
+if [ -d "$NOTIFICATION_SERVICE_DIR" ]; then
+  rm -rf "$NOTIFICATION_GO_OUT_DIR"
+  mkdir -p "$NOTIFICATION_GO_OUT_DIR"
+  for proto_file in user/v1/user.proto; do
+    echo "  Processing (notification-service): $proto_file"
+    protoc \
+      --proto_path="$PROTO_DIR" \
+      --go_out="$NOTIFICATION_GO_OUT_DIR" \
+      --go-grpc_out="$NOTIFICATION_GO_OUT_DIR" \
+      --go_opt=paths=source_relative \
+      --go-grpc_opt=paths=source_relative \
+      --go_opt=Muser/v1/user.proto=github.com/streamvault/notification-service/proto/user/v1 \
+      --go-grpc_opt=Muser/v1/user.proto=github.com/streamvault/notification-service/proto/user/v1 \
+      "$PROTO_DIR/$proto_file"
+  done
+else
+  echo "  Notification service not found at $NOTIFICATION_SERVICE_DIR. Skipping."
 fi
 
 # C# code generation note

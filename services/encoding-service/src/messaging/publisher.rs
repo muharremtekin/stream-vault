@@ -64,7 +64,7 @@ impl RabbitMQPublisher {
         name = "rabbitmq.publish"
     )]
     async fn publish(&self, result: &EncodingResult, routing_key: &str) -> Result<()> {
-        let payload = serde_json::to_vec(result)?;
+        let payload = serde_json::to_vec(&envelope(result)?)?;
         let headers = telemetry::inject_context();
         let properties = BasicProperties::default()
             .with_content_type("application/json".into())
@@ -150,6 +150,25 @@ impl RabbitMQPublisher {
     }
 }
 
+/// Builds the message body: the envelope fields on top, everything else under `data`.
+fn envelope(result: &EncodingResult) -> serde_json::Result<serde_json::Value> {
+    let mut data = serde_json::to_value(result)?;
+    if let Some(fields) = data.as_object_mut() {
+        for key in ["event_id", "event_type", "timestamp", "source", "correlation_id"] {
+            fields.remove(key);
+        }
+    }
+
+    Ok(serde_json::json!({
+        "eventId": result.event_id,
+        "eventType": result.event_type,
+        "timestamp": result.timestamp,
+        "source": result.source,
+        "correlationId": result.correlation_id,
+        "data": data,
+    }))
+}
+
 #[async_trait]
 impl ResultPublisher for RabbitMQPublisher {
     async fn publish_completed(&self, result: EncodingResult) -> Result<()> {
@@ -166,6 +185,7 @@ impl ResultPublisher for RabbitMQPublisher {
 mod tests {
     use super::*;
     use crate::messaging::models::{EncodingOutput, EncodingResult};
+    use serde_json::Value;
     use std::sync::Mutex;
 
     /// Mock publisher that records all publish calls for assertion.
@@ -225,7 +245,68 @@ mod tests {
                 None
             },
             completed_at: "2024-01-15T10:35:00Z".into(),
+            requested_by: "user-789".into(),
         }
+    }
+
+    /// Looked up at runtime: the repository root is not at a fixed distance
+    /// from the manifest in the Docker test stage.
+    fn sample(name: &str) -> Value {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .map(|dir| dir.join("proto").join("events").join(name))
+            .find(|path| path.is_file())
+            .unwrap_or_else(|| panic!("sample {name} not found"));
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+    }
+
+    /// Both values must have the same field names and JSON types.
+    fn assert_same_shape(actual: &Value, expected: &Value, path: &str) {
+        match (actual, expected) {
+            (Value::Object(actual), Value::Object(expected)) => {
+                let mut actual_keys: Vec<_> = actual.keys().collect();
+                let mut expected_keys: Vec<_> = expected.keys().collect();
+                actual_keys.sort();
+                expected_keys.sort();
+                assert_eq!(actual_keys, expected_keys, "fields of {path}");
+
+                for (key, value) in actual {
+                    assert_same_shape(value, &expected[key], &format!("{path}.{key}"));
+                }
+            }
+            (Value::Array(actual), Value::Array(expected)) => {
+                assert!(!actual.is_empty(), "{path} is empty");
+                for value in actual {
+                    assert_same_shape(value, &expected[0], &format!("{path}[]"));
+                }
+            }
+            _ => assert_eq!(
+                std::mem::discriminant(actual),
+                std::mem::discriminant(expected),
+                "type of {path}"
+            ),
+        }
+    }
+
+    #[test]
+    fn encoding_result_completed_matches_sample() {
+        let message = envelope(&make_result("completed")).unwrap();
+        let expected = sample("encoding.job.completed.json");
+
+        assert_same_shape(&message, &expected, "message");
+        assert_eq!(message["eventType"], expected["eventType"]);
+        assert_eq!(message["source"], expected["source"]);
+        assert_eq!(message["data"]["requested_by"], "user-789");
+    }
+
+    #[test]
+    fn encoding_result_failed_matches_sample() {
+        let message = envelope(&make_result("failed")).unwrap();
+        let expected = sample("encoding.job.failed.json");
+
+        assert_same_shape(&message, &expected, "message");
+        assert_eq!(message["eventType"], expected["eventType"]);
+        assert_eq!(message["data"]["error_message"], "codec not supported");
     }
 
     #[tokio::test]

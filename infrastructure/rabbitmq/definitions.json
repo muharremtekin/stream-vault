@@ -425,6 +425,14 @@
     {
       "source": "subscription.events",
       "vhost": "/",
+      "destination": "user.subscription-sync",
+      "destination_type": "queue",
+      "routing_key": "subscription.expired",
+      "arguments": {}
+    },
+    {
+      "source": "subscription.events",
+      "vhost": "/",
       "destination": "notification.subscription",
       "destination_type": "queue",
       "routing_key": "subscription.created",
@@ -444,6 +452,14 @@
       "destination": "notification.subscription",
       "destination_type": "queue",
       "routing_key": "plan.changed",
+      "arguments": {}
+    },
+    {
+      "source": "subscription.events",
+      "vhost": "/",
+      "destination": "notification.subscription",
+      "destination_type": "queue",
+      "routing_key": "subscription.expired",
       "arguments": {}
     },
     {

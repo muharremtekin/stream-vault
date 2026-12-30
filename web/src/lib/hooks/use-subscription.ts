@@ -77,6 +77,7 @@ export function useSubscription() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['subscription'] });
     },
+    onError: refreshAfterUnclearResult,
   });
 
   const invoicesQuery = useQuery({

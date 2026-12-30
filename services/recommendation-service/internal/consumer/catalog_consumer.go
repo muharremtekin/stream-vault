@@ -119,6 +119,19 @@ func (c *CatalogConsumer) handleMessage(ctx context.Context, msg amqp.Delivery) 
 		return
 	}
 
+	if data.ID == "" {
+		log.Error().Str("event_id", event.EventID).Msg("content event without contentId")
+		msg.Nack(false, false)
+		return
+	}
+
+	// Other events carry only changed fields, none of which is a feature. Upserting them
+	// would blank the title, genres and the rest.
+	if event.EventType != "catalog.content.created" {
+		msg.Ack(false)
+		return
+	}
+
 	// Build content features with computed feature vector
 	cf := buildContentFeaturesFromEvent(&data)
 

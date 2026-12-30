@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Text;
-using System.Text.Json;
 using CatalogService.Application.Events;
 using Microsoft.Extensions.Logging;
 using RabbitMQ.Client;
@@ -26,8 +25,7 @@ public class RabbitMqPublisher : IEventPublisher, IAsyncDisposable
         _exchange = "catalog.events";
     }
 
-    public async Task PublishAsync<T>(string routingKey, T message, CancellationToken cancellationToken = default)
-        where T : class
+    public async Task PublishAsync(string routingKey, string payload, CancellationToken cancellationToken = default)
     {
         var channel = await GetChannelAsync(cancellationToken);
 
@@ -42,7 +40,6 @@ public class RabbitMqPublisher : IEventPublisher, IAsyncDisposable
             _exchangeDeclared = true;
         }
 
-        var payload = JsonSerializer.Serialize(message);
         var body = Encoding.UTF8.GetBytes(payload);
 
         var properties = new BasicProperties
