@@ -13,7 +13,7 @@ RUN go mod download
 
 COPY services/streaming-service/ .
 
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+RUN CGO_ENABLED=0 GOOS=linux \
     go build -ldflags="-s -w" -o /build/streaming ./cmd/streaming
 
 # ============================================================
