@@ -41,6 +41,24 @@ func TestRecovery_Panic_Returns500(t *testing.T) {
 	}
 }
 
+func TestRecovery_AbortHandlerPanic_PanicsAgain(t *testing.T) {
+	handler := Recovery()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		panic(http.ErrAbortHandler)
+	}))
+	rec := httptest.NewRecorder()
+
+	defer func() {
+		if p := recover(); p != http.ErrAbortHandler {
+			t.Errorf("expected http.ErrAbortHandler, got %v", p)
+		}
+		if rec.Body.Len() != 0 {
+			t.Errorf("expected no body, got %q", rec.Body.String())
+		}
+	}()
+
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/test", nil))
+}
+
 func TestRecovery_Panic_ResponseContainsJsonFormat(t *testing.T) {
 	handler := Recovery()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		panic("test panic")

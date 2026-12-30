@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httputil"
@@ -238,20 +239,31 @@ func (rt *Router) resilientHandler(r Route) http.HandlerFunc {
 		req = req.WithContext(ctx)
 
 		// 3. Circuit breaker: wraps the resolve + proxy call.
+		aborted := false
 		err := rt.resilience.Execute(svc, func() error {
 			addr, resolveErr := rt.resolver.Resolve(svc)
 			if resolveErr != nil {
+				log.Error().Err(resolveErr).Str("service", svc).Msg("service resolution failed")
+				middleware.WriteErrorResponse(w, http.StatusBadGateway, "service unavailable")
 				return fmt.Errorf("resolve %s: %w", svc, resolveErr)
 			}
 
 			proxy, proxyErr := rt.getProxy(r, addr)
 			if proxyErr != nil {
+				log.Error().Err(proxyErr).Str("address", addr).Msg("failed to create reverse proxy")
+				middleware.WriteErrorResponse(w, http.StatusBadGateway, "bad gateway")
 				return fmt.Errorf("proxy %s: %w", addr, proxyErr)
 			}
 
 			sc := &resilience.StatusCapture{ResponseWriter: w, Code: http.StatusOK}
-			proxy.ServeHTTP(sc, req)
+			aborted = serveProxy(proxy, sc, req)
 
+			if errors.Is(req.Context().Err(), context.Canceled) {
+				return resilience.ErrClientAborted
+			}
+			if aborted {
+				return fmt.Errorf("response from %s was cut short", svc)
+			}
 			if sc.Code >= 500 {
 				return fmt.Errorf("upstream %s returned %d", svc, sc.Code)
 			}
@@ -268,14 +280,37 @@ func (rt *Router) resilientHandler(r Route) http.HandlerFunc {
 				return
 			}
 			// Check if the error was a context timeout (deadline exceeded).
-			if req.Context().Err() != nil {
+			if errors.Is(req.Context().Err(), context.DeadlineExceeded) {
 				metrics.GatewayUpstreamTimeoutsTotal.WithLabelValues(svc).Inc()
 			}
-			// For non-circuit errors the proxy already wrote the response to the client,
+			// For non-circuit errors the response to the client is already written,
 			// so we only log the failure.
 			log.Debug().Err(err).Str("service", svc).Msg("upstream request failed")
 		}
+
+		// The server must drop the connection. Otherwise the client takes the
+		// part it received for the whole response.
+		if aborted {
+			panic(http.ErrAbortHandler)
+		}
 	}
+}
+
+// serveProxy runs the proxy and reports whether it aborted the response with
+// http.ErrAbortHandler. The circuit breaker would count that panic as a
+// failure even when the client caused it. The caller must panic again.
+func serveProxy(proxy http.Handler, w http.ResponseWriter, req *http.Request) (aborted bool) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			if rec != http.ErrAbortHandler {
+				panic(rec)
+			}
+			aborted = true
+		}
+	}()
+
+	proxy.ServeHTTP(w, req)
+	return false
 }
 
 // getProxy returns the appropriate reverse proxy (streaming or regular).
