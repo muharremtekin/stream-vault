@@ -674,17 +674,32 @@ export function refreshSession(): Promise<string> {
 
 Backend portlarını başka makinelere kapatan iş 1.1'dedir (`127.0.0.1` bağlama). Aşağıdaki header güveni ona dayanır (K8).
 
-**Durum (30 Aralık 2026):** 3.1 - 3.11 ile 2.3, 2.5 ve 2.10'un kodu `fix/platform/security` dalında, görev başına bir commit (3.7 servis başına, inceleme düzeltmeleri ayrı). Birim testleri geçti: gateway, streaming, catalog 100, subscription 101, user 60, web 53. Web lint 0 hata, `next build` temiz. Sistem bu kodla henüz ayağa kaldırılmadı.
+**Durum (30 Aralık 2026):** 3.1 - 3.11 ile 2.3, 2.5 ve 2.10'un kodu `fix/platform/security` dalında, görev başına bir commit (3.7 servis başına, inceleme düzeltmeleri ayrı). Birim testleri geçti: gateway, streaming, catalog 100, subscription 101, user 60, web 53. Web lint 0 hata, `next build` temiz. Docker'da ayrı ve boş bir compose projesinde denendi (`docker compose -p`). Mevcut volume'lar yeni sürümle henüz açılmadı; migration'lar onların kopyasında çalıştı.
 
-Docker'da denenecekler:
+Docker'da denenenler:
 
-- [ ] Migration'lar gerçek Postgres'te: `HashRefreshTokens`, `ScrubCardNumberFromSagaStates`, `AddDuplicateChargeGuards`. Üçü de veri siler ya da değiştirir ve geri alınamaz: herkes bir kez yeniden giriş yapar, `PendingPayment` abonelikler `Failed`, fazla `Active` abonelikler `Cancelled` olur.
-- [ ] Aynı anda iki abonelik isteği ve aynı anahtarla iki plan değişikliği: tek ücret, diğeri 409 (3.8).
-- [ ] Katalog yazma 401, 403, 201; sahte `X-User-*` header'ı; başka kullanıcının profil ve listesi 404 (3.1 - 3.3).
-- [ ] Yanlış şifre 401, logout sonrası refresh 401, 11. hızlı giriş 429 (3.4, 3.9).
-- [ ] Override'sız açılışta seed hesabı oluşmuyor (3.5). Bütün script'ler yeni şifre ve giriş limitiyle geçiyor.
-- [ ] Basic token ile `4k` 403, `720p` 200; bilinmeyen origin'e CORS header'ı dönmüyor (3.10, 3.11).
-- [ ] Tarayıcıda: video oynatma, admin cast formu, bildirim ikonları, çıkış, profil düzenleme ve silme, kart formu, bozuk refresh token ile `/login`'de kalma.
+- [x] Migration'lar gerçek Postgres'te: `HashRefreshTokens`, `ScrubCardNumberFromSagaStates`, `AddDuplicateChargeGuards`. Üçü de veri siler ya da değiştirir ve geri alınamaz: herkes bir kez yeniden giriş yapar, `PendingPayment` abonelikler `Failed`, fazla `Active` abonelikler `Cancelled` olur.
+- [x] Aynı anda iki abonelik isteği ve aynı anahtarla iki plan değişikliği: tek ücret, diğeri 409 (3.8).
+- [x] Katalog yazma 401, 403, 201; sahte `X-User-*` header'ı; başka kullanıcının profil ve listesi 404 (3.1 - 3.3).
+- [x] Yanlış şifre 401, logout sonrası refresh 401, limit dolunca giriş 429 (3.4, 3.9).
+- [x] Override'sız açılışta seed hesabı oluşmuyor (3.5). Script'ler yeni şifre ve giriş limitiyle çalışıyor; kalan hatalar aşağıda.
+- [x] Basic token ile `4k` 403, `720p` 200; bilinmeyen origin'e CORS header'ı dönmüyor (3.10, 3.11).
+- [x] Tarayıcıda: video oynatma, admin cast formu, bildirim ikonları, çıkış, profil düzenleme ve silme, kart formu, bozuk refresh token ile `/login`'de kalma.
+
+Script'lerde kalan ve bu aşamadan gelmeyen hatalar:
+
+- `scripts/test-search.sh`: yeni film arama dizinine düşmüyor (4.2). Diğer kontroller için önce `scripts/seed-search-index.sh` gerekir. `scripts/test-e2e.sh` de dolu dizin ister.
+- `scripts/test-subscription.sh`: iptalden sonra `/api/subscriptions/me` ve faturalar 404 (4.8). `set -e` yüzünden script burada durur, son bölümleri çalışmaz.
+- `scripts/test-api.sh`: hız limitini `/health` ile deniyor, oysa `/health` limite girmez. `/api/plans` ile 429 geldi. Script'te adres değişmeli.
+
+Denemede bulunan ve düzeltilen:
+
+- `user-service` ve `subscription-service` her `/health/ready` isteğinde yeni bir RabbitMQ bağlantısı açıp bırakıyordu. Yaklaşık 1.100 bağlantıda broker bellek alarmı verdi ve bütün yayıncıları durdurdu; event'ler kayboldu. Health check artık singleton. Onay beklemeyen outbox'ın bunu gizlemesi 5.2'nin konusu.
+
+Denemede bulunan ve açık kalan:
+
+- [ ] `web/src/components/admin/admin-guard.tsx`: admin sayfası yenilenince ya da adresi doğrudan açılınca `/browse`'a atıyor, çünkü kontrol oturum bilgisi tarayıcıdan okunmadan çalışıyor. Menüden gidilince çalışıyor.
+- [ ] Plan özellikleri abonelik sayfasında ham JSON olarak görünüyor (`["Ad-supported"`).
 
 Bilinen sınırlar:
 
