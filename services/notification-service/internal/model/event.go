@@ -23,36 +23,50 @@ type ContentCreatedData struct {
 	Tags        []string `json:"tags,omitempty"`
 }
 
-// Subscription events are PascalCase flat records (no envelope).
+// Unwrap splits a message body into its envelope and payload. Messages published
+// before the envelope are flat, so for them the whole body is the payload.
+func Unwrap(body []byte) (Event, []byte, error) {
+	var event Event
+	if err := json.Unmarshal(body, &event); err != nil {
+		return Event{}, nil, err
+	}
+	if len(event.Data) == 0 || string(event.Data) == "null" {
+		return Event{}, body, nil
+	}
+	return event, event.Data, nil
+}
+
+// Subscription event field names also match the older PascalCase messages,
+// because encoding/json ignores case.
 
 // SubscriptionCreatedData is the payload for subscription.created events.
 type SubscriptionCreatedData struct {
-	SubscriptionID string `json:"SubscriptionId"`
-	UserID         string `json:"UserId"`
-	PlanID         string `json:"PlanId"`
-	PlanName       string `json:"PlanName"`
-	Tier           string `json:"Tier"`
-	PeriodStart    string `json:"PeriodStart"`
-	PeriodEnd      string `json:"PeriodEnd"`
+	SubscriptionID string `json:"subscriptionId"`
+	UserID         string `json:"userId"`
+	PlanID         string `json:"planId"`
+	PlanName       string `json:"planName"`
+	Tier           string `json:"tier"`
+	PeriodStart    string `json:"periodStart"`
+	PeriodEnd      string `json:"periodEnd"`
 }
 
 // SubscriptionCancelledData is the payload for subscription.cancelled events.
 type SubscriptionCancelledData struct {
-	SubscriptionID string `json:"SubscriptionId"`
-	UserID         string `json:"UserId"`
-	CancelledAt    string `json:"CancelledAt"`
-	PeriodEnd      string `json:"PeriodEnd"`
+	SubscriptionID string `json:"subscriptionId"`
+	UserID         string `json:"userId"`
+	CancelledAt    string `json:"cancelledAt"`
+	PeriodEnd      string `json:"periodEnd"`
 }
 
 // PlanChangedData is the payload for plan.changed events.
 type PlanChangedData struct {
-	SubscriptionID string `json:"SubscriptionId"`
-	UserID         string `json:"UserId"`
-	OldPlanID      string `json:"OldPlanId"`
-	OldTier        string `json:"OldTier"`
-	NewPlanID      string `json:"NewPlanId"`
-	NewTier        string `json:"NewTier"`
-	ChangedAt      string `json:"ChangedAt"`
+	SubscriptionID string `json:"subscriptionId"`
+	UserID         string `json:"userId"`
+	OldPlanID      string `json:"oldPlanId"`
+	OldTier        string `json:"oldTier"`
+	NewPlanID      string `json:"newPlanId"`
+	NewTier        string `json:"newTier"`
+	ChangedAt      string `json:"changedAt"`
 }
 
 // Encoding events are snake_case flat records (envelope + data merged).

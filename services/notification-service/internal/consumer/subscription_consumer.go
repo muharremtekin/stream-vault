@@ -98,24 +98,35 @@ func (c *SubscriptionConsumer) handleMessage(ctx context.Context, msg amqp.Deliv
 	defer span.End()
 
 	routingKey := msg.RoutingKey
-	log.Info().Str("routing_key", routingKey).Msg("received subscription event")
+	event, payload, err := model.Unwrap(msg.Body)
+	if err != nil {
+		log.Error().Err(err).Str("routing_key", routingKey).Msg("failed to unmarshal subscription event")
+		msg.Nack(false, false)
+		return
+	}
+
+	log.Info().
+		Str("routing_key", routingKey).
+		Str("event_id", event.EventID).
+		Str("correlation_id", event.CorrelationID).
+		Msg("received subscription event")
 
 	switch routingKey {
 	case "subscription.created":
-		c.handleSubscriptionCreated(ctx, msg)
+		c.handleSubscriptionCreated(ctx, msg, payload)
 	case "subscription.cancelled":
-		c.handleSubscriptionCancelled(ctx, msg)
+		c.handleSubscriptionCancelled(ctx, msg, payload)
 	case "plan.changed":
-		c.handlePlanChanged(ctx, msg)
+		c.handlePlanChanged(ctx, msg, payload)
 	default:
 		log.Warn().Str("routing_key", routingKey).Msg("unknown subscription event type")
 		msg.Nack(false, false)
 	}
 }
 
-func (c *SubscriptionConsumer) handleSubscriptionCreated(ctx context.Context, msg amqp.Delivery) {
+func (c *SubscriptionConsumer) handleSubscriptionCreated(ctx context.Context, msg amqp.Delivery, payload []byte) {
 	var data model.SubscriptionCreatedData
-	if err := json.Unmarshal(msg.Body, &data); err != nil {
+	if err := json.Unmarshal(payload, &data); err != nil {
 		log.Error().Err(err).Msg("failed to unmarshal subscription.created event")
 		msg.Nack(false, false)
 		return
@@ -147,9 +158,9 @@ func (c *SubscriptionConsumer) handleSubscriptionCreated(ctx context.Context, ms
 	msg.Ack(false)
 }
 
-func (c *SubscriptionConsumer) handleSubscriptionCancelled(ctx context.Context, msg amqp.Delivery) {
+func (c *SubscriptionConsumer) handleSubscriptionCancelled(ctx context.Context, msg amqp.Delivery, payload []byte) {
 	var data model.SubscriptionCancelledData
-	if err := json.Unmarshal(msg.Body, &data); err != nil {
+	if err := json.Unmarshal(payload, &data); err != nil {
 		log.Error().Err(err).Msg("failed to unmarshal subscription.cancelled event")
 		msg.Nack(false, false)
 		return
@@ -173,9 +184,9 @@ func (c *SubscriptionConsumer) handleSubscriptionCancelled(ctx context.Context, 
 	msg.Ack(false)
 }
 
-func (c *SubscriptionConsumer) handlePlanChanged(ctx context.Context, msg amqp.Delivery) {
+func (c *SubscriptionConsumer) handlePlanChanged(ctx context.Context, msg amqp.Delivery, payload []byte) {
 	var data model.PlanChangedData
-	if err := json.Unmarshal(msg.Body, &data); err != nil {
+	if err := json.Unmarshal(payload, &data); err != nil {
 		log.Error().Err(err).Msg("failed to unmarshal plan.changed event")
 		msg.Nack(false, false)
 		return

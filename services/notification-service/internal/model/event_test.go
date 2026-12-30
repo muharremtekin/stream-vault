@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -34,4 +35,27 @@ func TestContentEventData_CatalogSample_DecodesAllFields(t *testing.T) {
 		data.ReleaseYear == 0 || data.Director == "" || len(data.Tags) == 0 {
 		t.Fatalf("fields missing after decoding: %+v", data)
 	}
+}
+
+func TestSubscriptionData_Sample_Decodes(t *testing.T) {
+	decode := func(name string, data any) {
+		t.Helper()
+
+		_, payload, err := Unwrap(sample(t, name))
+		if err != nil {
+			t.Fatalf("unwrapping %s: %v", name, err)
+		}
+		if err := json.Unmarshal(payload, data); err != nil {
+			t.Fatalf("decoding %s: %v", name, err)
+		}
+		for i, value := 0, reflect.ValueOf(data).Elem(); i < value.NumField(); i++ {
+			if value.Field(i).IsZero() {
+				t.Errorf("%s: %s is empty", name, value.Type().Field(i).Name)
+			}
+		}
+	}
+
+	decode("subscription.subscription.created.json", &SubscriptionCreatedData{})
+	decode("subscription.subscription.cancelled.json", &SubscriptionCancelledData{})
+	decode("subscription.plan.changed.json", &PlanChangedData{})
 }
