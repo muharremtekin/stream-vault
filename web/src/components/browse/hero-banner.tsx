@@ -1,11 +1,11 @@
 'use client';
 
 import { Info, List, Play } from 'lucide-react';
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 
 import { Button } from '@/components/ui/button';
+import { CoverImage } from '@/components/ui/cover-image';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useFeaturedMovie } from '@/lib/hooks/use-browse';
 import { useWatchlist } from '@/lib/hooks/use-watchlist';
@@ -35,13 +35,11 @@ export function HeroBanner({ movie }: HeroBannerProps) {
   return (
     <div className="relative h-[80vh] min-h-[500px] w-full overflow-hidden">
       {/* Background image */}
-      <Image
+      <CoverImage
         src={movie.bannerUrl || movie.thumbnailUrl}
         alt={movie.title}
-        fill
-        priority
+        isPriority
         sizes="100vw"
-        className="object-cover"
       />
 
       {/* Gradient overlays */}

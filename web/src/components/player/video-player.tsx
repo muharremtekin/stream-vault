@@ -127,14 +127,6 @@ export function VideoPlayer({
     );
   }
 
-  if (streamingInfo?.videoStatus === 'Encoding' || streamingInfo?.videoStatus === 'Queued') {
-    return (
-      <div className={cn('flex items-center justify-center bg-black text-center text-white', className)}>
-        <p>{t('encoding')}</p>
-      </div>
-    );
-  }
-
   if (streamingInfo && streamingInfo.videoStatus !== 'Ready') {
     return (
       <div className={cn('flex items-center justify-center bg-black text-white', className)}>
@@ -155,7 +147,10 @@ export function VideoPlayer({
         onEnded={() => { setIsPlaying(false); setIsEnded(true); }}
         onWaiting={() => setIsBuffering(true)}
         onCanPlay={() => setIsBuffering(false)}
-        onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+        onTimeUpdate={({ currentTarget: v }) => {
+          // Without data the time is 0: hls.js is reloading the video
+          if (v.readyState > 0) setCurrentTime(v.currentTime);
+        }}
         onDurationChange={(e) => setDuration(e.currentTarget.duration)}
       />
       <PlayerOverlay

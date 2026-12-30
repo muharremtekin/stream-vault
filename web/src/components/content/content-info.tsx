@@ -1,10 +1,10 @@
 'use client';
 
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 
 import { useTranslations } from 'next-intl';
 
+import { CoverImage } from '@/components/ui/cover-image';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useContent } from '@/lib/hooks/use-content';
 import { cn } from '@/lib/utils/cn';
@@ -73,15 +73,7 @@ export default function ContentInfo({ id, contentType, className }: ContentInfoP
             {data.cast.slice(0, 6).map((member) => (
               <div key={member.name} className="flex items-center gap-2">
                 <div className="relative h-8 w-8 shrink-0 overflow-hidden rounded-full bg-muted">
-                  {member.photoUrl ? (
-                    <Image
-                      src={member.photoUrl}
-                      alt={member.name}
-                      fill
-                      sizes="32px"
-                      className="object-cover"
-                    />
-                  ) : null}
+                  <CoverImage src={member.photoUrl} alt={member.name} sizes="32px" fallback={null} />
                 </div>
                 <div>
                   <p className="text-xs font-medium text-foreground">{member.name}</p>

@@ -11,13 +11,16 @@ use tracing::{error, info, warn, Instrument};
 use tracing_opentelemetry::OpenTelemetrySpanExt;
 
 use crate::config::RabbitMQConfig;
-use crate::error::Result;
+use crate::error::{EncodingError, Result};
 use crate::messaging::models::EncodingJob;
 use crate::telemetry;
 
 /// Trait for processing encoding jobs. Implement with actual pipeline in Part 2.
 #[async_trait]
 pub trait JobProcessor: Send + Sync {
+    /// Called once per job, before it waits for a free slot.
+    async fn mark_queued(&self, _job: &EncodingJob) {}
+
     async fn process(&self, job: EncodingJob) -> Result<()>;
 }
 
@@ -31,7 +34,6 @@ pub struct JobConsumer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::EncodingError;
     use chrono::Utc;
     use std::collections::VecDeque;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -111,6 +113,7 @@ mod tests {
     }
 
     struct BlockingProcessor {
+        queued: AtomicUsize,
         active: AtomicUsize,
         max_active: AtomicUsize,
         started: mpsc::UnboundedSender<String>,
@@ -119,6 +122,10 @@ mod tests {
 
     #[async_trait]
     impl JobProcessor for BlockingProcessor {
+        async fn mark_queued(&self, _job: &EncodingJob) {
+            self.queued.fetch_add(1, Ordering::SeqCst);
+        }
+
         async fn process(&self, job: EncodingJob) -> Result<()> {
             let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
             self.max_active.fetch_max(active, Ordering::SeqCst);
@@ -135,6 +142,7 @@ mod tests {
     async fn runs_jobs_in_parallel_without_exceeding_configured_limit() {
         let (started_tx, mut started_rx) = mpsc::unbounded_channel();
         let processor = Arc::new(BlockingProcessor {
+            queued: AtomicUsize::new(0),
             active: AtomicUsize::new(0),
             max_active: AtomicUsize::new(0),
             started: started_tx,
@@ -157,6 +165,14 @@ mod tests {
                 .expect("start channel should remain open");
         }
         assert_eq!(2, processor.active.load(Ordering::SeqCst));
+        // The jobs without a slot must be visible while they wait.
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while processor.queued.load(Ordering::SeqCst) < 4 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("waiting jobs should be marked as queued");
 
         processor.release.add_permits(2);
         for _ in 0..2 {
@@ -171,6 +187,40 @@ mod tests {
             handle.await.unwrap().unwrap();
         }
         assert_eq!(2, processor.max_active.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn drain_finishes_running_jobs_and_does_not_start_waiting_ones() {
+        let (started_tx, mut started_rx) = mpsc::unbounded_channel();
+        let processor = Arc::new(BlockingProcessor {
+            queued: AtomicUsize::new(0),
+            active: AtomicUsize::new(0),
+            max_active: AtomicUsize::new(0),
+            started: started_tx,
+            release: Semaphore::new(0),
+        });
+        let runner = JobRunner::new(processor.clone(), 1, 0, Duration::ZERO);
+        let (result_tx, mut result_rx) = mpsc::unbounded_channel();
+        let mut in_flight = JoinSet::new();
+        for id in 0..2 {
+            let (runner, result_tx) = (runner.clone(), result_tx.clone());
+            in_flight.spawn(async move {
+                let result = runner.run(job(id)).await;
+                result_tx.send((id, result)).unwrap();
+            });
+        }
+        assert_eq!("job-0", started_rx.recv().await.unwrap());
+
+        // The running job can only end after the drain has begun.
+        tokio::join!(runner.drain(&mut in_flight), async {
+            processor.release.add_permits(2);
+        });
+
+        let mut results = [result_rx.recv().await.unwrap(), result_rx.recv().await.unwrap()];
+        results.sort_by_key(|(id, _)| *id);
+        assert!(results[0].1.is_ok());
+        assert!(matches!(results[1].1, Err(EncodingError::NotStarted)));
+        assert!(started_rx.try_recv().is_err());
     }
 
     #[test]
@@ -211,11 +261,13 @@ impl JobRunner {
     }
 
     async fn run(&self, job: EncodingJob) -> Result<()> {
+        self.processor.mark_queued(&job).await;
+
         let _permit = self
             .permits
             .acquire()
             .await
-            .map_err(|_| crate::error::EncodingError::Internal("job limiter closed".into()))?;
+            .map_err(|_| EncodingError::NotStarted)?;
 
         // max_retries is the number of retries after the initial attempt.
         for retry in 0..=self.max_retries {
@@ -236,6 +288,16 @@ impl JobRunner {
         }
 
         unreachable!("the inclusive retry range always executes the initial attempt")
+    }
+
+    /// Waits for the running jobs. The jobs without a slot end as `NotStarted`.
+    async fn drain(&self, in_flight: &mut JoinSet<()>) {
+        self.permits.close();
+        while let Some(result) = in_flight.join_next().await {
+            if let Err(join_error) = result {
+                error!(error = %join_error, "encoding job task failed during shutdown");
+            }
+        }
     }
 }
 
@@ -288,6 +350,8 @@ impl JobConsumer {
             Connection::connect(&self.config.url, ConnectionProperties::default()).await?;
         let channel = connection.create_channel().await?;
         let prefetch = effective_prefetch(self.config.prefetch, self.max_concurrent_jobs);
+        // The previous connection closed its slots when it ended
+        self.runner.permits = Arc::new(Semaphore::new(self.max_concurrent_jobs));
 
         channel
             .basic_qos(prefetch, BasicQosOptions::default())
@@ -322,7 +386,7 @@ impl JobConsumer {
                     let _ = channel
                         .basic_cancel("encoding-consumer", BasicCancelOptions::default())
                         .await;
-                    Self::drain_in_flight(&mut in_flight).await;
+                    self.runner.drain(&mut in_flight).await;
                     let _ = channel.close(200, "shutdown").await;
                     return Ok(());
                 }
@@ -342,26 +406,18 @@ impl JobConsumer {
                         }
                         Some(Err(e)) => {
                             error!(error = %e, "delivery error");
-                            Self::drain_in_flight(&mut in_flight).await;
+                            self.runner.drain(&mut in_flight).await;
                             return Err(e.into());
                         }
                         None => {
                             warn!("consumer channel closed");
-                            Self::drain_in_flight(&mut in_flight).await;
+                            self.runner.drain(&mut in_flight).await;
                             return Err(crate::error::EncodingError::Internal(
                                 "consumer channel closed".into(),
                             ));
                         }
                     }
                 }
-            }
-        }
-    }
-
-    async fn drain_in_flight(in_flight: &mut JoinSet<()>) {
-        while let Some(result) = in_flight.join_next().await {
-            if let Err(join_error) = result {
-                error!(error = %join_error, "encoding job task failed during shutdown");
             }
         }
     }
@@ -415,6 +471,15 @@ impl JobConsumer {
                 Ok(()) => {
                     info!(job_id = %job.job_id, "job processed successfully");
                     let _ = delivery.ack(BasicAckOptions::default()).await;
+                }
+                Err(EncodingError::NotStarted) => {
+                    info!(job_id = %job.job_id, "consumer is stopping, returning job to the queue");
+                    let _ = delivery
+                        .nack(BasicNackOptions {
+                            requeue: true,
+                            multiple: false,
+                        })
+                        .await;
                 }
                 Err(e) => {
                     error!(

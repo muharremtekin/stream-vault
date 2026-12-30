@@ -42,7 +42,7 @@ public class CatalogSeeder
             new("Action", "action", "High-energy films with intense physical feats and combat."),
             new("Comedy", "comedy", "Films designed to amuse and provoke laughter."),
             new("Drama", "drama", "Character-driven stories emphasizing realistic emotional themes."),
-            new("Science Fiction", "sci-fi", "Speculative stories involving futuristic technology and space."),
+            new("Science Fiction", "science-fiction", "Speculative stories involving futuristic technology and space."),
             new("Horror", "horror", "Films designed to frighten, scare, and invoke dread."),
             new("Thriller", "thriller", "Suspenseful films that keep audiences on the edge of their seats."),
             new("Romance", "romance", "Stories centered around romantic love between characters."),

@@ -2,11 +2,11 @@
 
 import { useRef, useState, useCallback } from 'react';
 
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 
 import ContentCardHover from '@/components/browse/content-card-hover';
 import TrendingBadge from '@/components/browse/trending-badge';
+import { CoverImage } from '@/components/ui/cover-image';
 import { cn } from '@/lib/utils/cn';
 import type { ContentCardItem } from '@/lib/types/browse';
 
@@ -64,21 +64,24 @@ export default function ContentCard({ item, showRank = false }: ContentCardProps
       >
         {/* Poster image */}
         <div className="aspect-[2/3] w-full bg-muted">
-          {item.thumbnailUrl ? (
-            <Image
-              src={item.thumbnailUrl}
-              alt={item.title}
-              fill
-              sizes="(max-width: 640px) 128px, (max-width: 768px) 144px, 176px"
-              className="object-cover"
-            />
-          ) : (
-            <div className="absolute inset-0 flex items-end bg-gradient-to-b from-primary/10 to-muted p-2">
-              <p className="text-xs text-muted-foreground line-clamp-2 font-medium">
-                {item.title}
-              </p>
-            </div>
-          )}
+          <CoverImage
+            src={item.thumbnailUrl}
+            alt={item.title}
+            sizes="(max-width: 640px) 128px, (max-width: 768px) 144px, 176px"
+            fallback={
+              <div
+                className={cn(
+                  'absolute inset-0 flex bg-gradient-to-b from-primary/10 to-muted p-2',
+                  // The rank number covers the bottom left corner
+                  showRank ? 'items-start' : 'items-end'
+                )}
+              >
+                <p className="text-xs text-muted-foreground line-clamp-2 font-medium">
+                  {item.title}
+                </p>
+              </div>
+            }
+          />
         </div>
 
         {/* Continue-watching progress bar */}

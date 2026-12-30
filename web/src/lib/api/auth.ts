@@ -1,6 +1,7 @@
 import { apiClient } from '@/lib/api/client';
 import type {
   AuthResponse,
+  User,
   LoginRequest,
   RegisterRequest,
   RefreshTokenRequest,
@@ -39,6 +40,11 @@ export async function refreshToken(
 /** Revokes the refresh token on the server. */
 export async function logout(refreshToken: string): Promise<void> {
   await apiClient.post('/api/auth/logout', { refreshToken });
+}
+
+export async function getCurrentUser(): Promise<User> {
+  const response = await apiClient.get<User>('/api/users/me');
+  return response.data;
 }
 
 export async function getProfiles(userId: string): Promise<Profile[]> {

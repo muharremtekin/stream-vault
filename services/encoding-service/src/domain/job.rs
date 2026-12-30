@@ -42,6 +42,16 @@ impl Job {
             completed_at: None,
         }
     }
+
+    /// A job that was received but still waits for a free slot.
+    pub fn queued(msg: &EncodingJob) -> Self {
+        Self {
+            status: JobStatus::Queued,
+            current_step: "queued".to_string(),
+            started_at: None,
+            ..Self::from_encoding_job(msg)
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -102,6 +112,13 @@ mod tests {
         assert!(job.error_message.is_none());
         assert!(job.started_at.is_some());
         assert!(job.completed_at.is_none());
+
+        let waiting = Job::queued(&msg);
+
+        assert_eq!(waiting.job_id, "job-123");
+        assert_eq!(waiting.status, JobStatus::Queued);
+        assert_eq!(waiting.current_step, "queued");
+        assert!(waiting.started_at.is_none());
     }
 
     #[test]

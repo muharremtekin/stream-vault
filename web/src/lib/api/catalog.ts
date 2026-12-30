@@ -48,11 +48,11 @@ export async function getGenreContent(
   slug: string,
   params?: { page?: number; pageSize?: number }
 ): Promise<PaginatedResponse<ContentSummary>> {
-  const response = await apiClient.get<PaginatedResponse<ContentSummary>>(
-    `/api/catalog/genres/${slug}/content`,
-    { params }
-  );
-  return response.data;
+  const response = await apiClient.get<{
+    genre: Genre;
+    content: PaginatedResponse<ContentSummary>;
+  }>(`/api/catalog/genres/${slug}`, { params });
+  return response.data.content;
 }
 
 export async function createMovie(

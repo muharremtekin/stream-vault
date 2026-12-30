@@ -55,7 +55,7 @@ export interface CreateSubscriptionResult {
   userId: string;
   planId: string;
   planName: string;
-  tier: string;
+  tier: SubscriptionTier;
   status: string;
   periodStart: string;
   periodEnd: string;
@@ -74,7 +74,7 @@ export interface ChangePlanResult {
   oldPlanName: string;
   newPlanId: string;
   newPlanName: string;
-  newTier: string;
+  newTier: SubscriptionTier;
   priceDifference: number;
   status: string;
 }

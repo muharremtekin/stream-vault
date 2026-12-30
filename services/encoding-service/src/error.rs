@@ -38,6 +38,9 @@ pub enum EncodingError {
     #[error("ffmpeg not found or not executable")]
     FFmpegNotFound,
 
+    #[error("job was not started, the consumer is stopping")]
+    NotStarted,
+
     #[error("internal error: {0}")]
     Internal(String),
 }

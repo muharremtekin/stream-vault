@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 
 import { usePlayer } from '@/lib/hooks/use-player';
@@ -14,27 +14,25 @@ interface ProgressTrackerProps {
 const MIN_RESUME_POSITION = 5;
 
 export function ProgressTracker({ videoRef, contentId }: ProgressTrackerProps) {
-  const { initialProgress, saveCurrentProgress } = usePlayer(contentId);
+  const { resumePosition, saveCurrentProgress, saveBeforeUnload } = usePlayer(contentId);
+  const resumedContentRef = useRef<string | null>(null);
 
-  // Seek to saved position when initial progress data arrives and video is ready
+  // Seek to the saved position once. A later answer would move the video back.
   useEffect(() => {
-    if (!initialProgress || !videoRef.current) return;
-    if (initialProgress.position_seconds <= MIN_RESUME_POSITION) return;
+    if (resumePosition === undefined || !videoRef.current) return;
+    if (resumedContentRef.current === contentId) return;
+    resumedContentRef.current = contentId;
 
-    videoRef.current.currentTime = initialProgress.position_seconds;
-  }, [initialProgress, videoRef]);
+    if (resumePosition > MIN_RESUME_POSITION) videoRef.current.currentTime = resumePosition;
+  }, [resumePosition, contentId, videoRef]);
 
   // Save progress when the user closes or navigates away from the page
   useEffect(() => {
-    const handleBeforeUnload = () => {
-      saveCurrentProgress();
-    };
-
-    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('beforeunload', saveBeforeUnload);
     return () => {
-      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('beforeunload', saveBeforeUnload);
     };
-  }, [saveCurrentProgress]);
+  }, [saveBeforeUnload]);
 
   // Save progress when the tab becomes hidden (user switches tabs or minimises)
   useEffect(() => {

@@ -1,6 +1,5 @@
 'use client';
 
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 
 import { Play } from 'lucide-react';
@@ -10,6 +9,7 @@ import AddToListButton from '@/components/content/add-to-list-button';
 import MaturityBadge from '@/components/content/maturity-badge';
 import RatingStars from '@/components/content/rating-stars';
 import { Button } from '@/components/ui/button';
+import { CoverImage } from '@/components/ui/cover-image';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useContent } from '@/lib/hooks/use-content';
 import { cn } from '@/lib/utils/cn';
@@ -81,16 +81,7 @@ export default function ContentHero({ id, contentType }: ContentHeroProps) {
   return (
     <div className="relative min-h-[70vh] w-full overflow-hidden">
       {/* Background image */}
-      {backgroundUrl && (
-        <Image
-          src={backgroundUrl}
-          alt={data.title}
-          fill
-          priority
-          sizes="100vw"
-          className="object-cover object-center"
-        />
-      )}
+      <CoverImage src={backgroundUrl} alt={data.title} isPriority sizes="100vw" />
 
       {/* Gradients */}
       <div className="absolute inset-0 bg-gradient-to-r from-background/90 via-background/50 to-transparent" />

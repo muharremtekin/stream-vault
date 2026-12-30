@@ -23,8 +23,9 @@ jobs_queue = "encoding.jobs"
 exchange = "encoding"
 completed_routing_key = "job.completed"
 failed_routing_key = "job.failed"
+# Jobs above max_concurrent_jobs wait inside the service and are listed as "queued".
 # The consumer raises this to max_concurrent_jobs when necessary.
-prefetch = 2
+prefetch = 10
 # Number of retries after the initial attempt. 0 means exactly one attempt.
 max_retries = 3
 retry_delay_secs = 5

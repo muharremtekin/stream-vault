@@ -203,6 +203,7 @@ export function EpisodeManager({ series }: EpisodeManagerProps) {
                                   contentId={contentId}
                                   onUploadComplete={() => {
                                     queryClient.invalidateQueries({ queryKey: ['admin', 'seriesDetail', series.id] });
+                                    queryClient.invalidateQueries({ queryKey: ['admin', 'encoding'] });
                                   }}
                                 />
                                 </div>

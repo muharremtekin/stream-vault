@@ -409,7 +409,7 @@ info "Creating movie '${UNIQUE_TITLE}' in catalog..."
 CREATE_RESP=$(curl -s -w "\n%{http_code}" -X POST "${API_URL}/api/catalog/movies" \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer ${TOKEN}" \
-  -d "{\"title\":\"${UNIQUE_TITLE}\",\"description\":\"CQRS test movie for search sync validation.\",\"releaseYear\":2025,\"durationMinutes\":120,\"maturityRating\":2,\"genres\":[\"bilim-kurgu\"],\"director\":\"Test Director\",\"cast\":[{\"name\":\"Test Actor\",\"role\":\"Lead\"}],\"thumbnailUrl\":\"https://placeholder.co/300x450\",\"bannerUrl\":\"https://placeholder.co/1920x600\"}")
+  -d "{\"title\":\"${UNIQUE_TITLE}\",\"description\":\"CQRS test movie for search sync validation.\",\"releaseYear\":2025,\"durationMinutes\":120,\"maturityRating\":2,\"genres\":[\"Science Fiction\"],\"director\":\"Test Director\",\"cast\":[{\"name\":\"Test Actor\",\"role\":\"Lead\"}],\"thumbnailUrl\":\"https://placeholder.co/300x450\",\"bannerUrl\":\"https://placeholder.co/1920x600\"}")
 
 CREATE_STATUS=$(echo "$CREATE_RESP" | tail -1)
 CREATE_BODY=$(echo "$CREATE_RESP" | sed '$d')

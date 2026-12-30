@@ -13,6 +13,7 @@ import {
 } from '@/lib/api/catalog';
 import type { AddEpisodeRequest } from '@/lib/api/catalog';
 import { getJobs, getJob } from '@/lib/api/encoding';
+import { isActiveEncodingStatus } from '@/lib/types/encoding';
 
 import type { CatalogParams } from '@/lib/types/catalog';
 import type { EncodingJobsParams } from '@/lib/types/encoding';
@@ -62,7 +63,7 @@ export function useAdminEncodingJobs(params?: EncodingJobsParams) {
     staleTime: STALE_2MIN,
     refetchInterval: (query) => {
       const jobs = query.state.data?.jobs;
-      const hasActive = jobs?.some((j) => j.status === 'processing' || j.status === 'pending');
+      const hasActive = jobs?.some((j) => isActiveEncodingStatus(j.status));
       return hasActive ? 10_000 : false;
     },
   });
@@ -75,8 +76,7 @@ export function useAdminEncodingJob(id: string) {
     enabled: !!id,
     refetchInterval: (query) => {
       const status = query.state.data?.status;
-      if (status === 'processing' || status === 'pending') return 5_000;
-      return false;
+      return status && isActiveEncodingStatus(status) ? 5_000 : false;
     },
   });
 }

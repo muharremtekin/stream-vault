@@ -15,18 +15,16 @@ export function AdminGuard({ children }: AdminGuardProps) {
   const t = useTranslations('admin');
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
-  const accessToken = useAuthStore((s) => s.accessToken);
-
   const isAdmin = user?.role === SUBSCRIPTION_TIERS.Admin;
-  const isHydrating = accessToken !== null && user === null;
 
   useEffect(() => {
-    if (!isHydrating && !isAdmin) {
+    // Ask the store: the first render after a page load has no user yet
+    if (useAuthStore.getState().user?.role !== SUBSCRIPTION_TIERS.Admin) {
       router.replace('/browse');
     }
-  }, [isAdmin, isHydrating, router]);
+  }, [isAdmin, router]);
 
-  if (isHydrating) {
+  if (!user) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
         <p className="text-muted-foreground">{t('redirecting')}</p>

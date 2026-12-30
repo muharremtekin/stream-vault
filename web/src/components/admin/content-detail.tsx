@@ -2,13 +2,13 @@
 
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import Image from 'next/image';
 import { useTranslations } from 'next-intl';
 import { ArrowLeft, Film, Tv, CheckCircle, Loader2, AlertCircle, Upload } from 'lucide-react';
 
 import { useAdminMovie, useAdminSeriesDetail } from '@/lib/hooks/use-admin';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { CoverImage } from '@/components/ui/cover-image';
 import { Skeleton } from '@/components/ui/skeleton';
 import { VideoUploader } from '@/components/admin/video-uploader';
 import { EpisodeManager } from '@/components/admin/episode-manager';
@@ -101,7 +101,7 @@ export function ContentDetail({ contentId }: ContentDetailProps) {
         <div className="space-y-4">
           {content.thumbnailUrl && (
             <div className="relative aspect-[2/3] overflow-hidden rounded-lg border border-border">
-              <Image src={content.thumbnailUrl} alt={content.title} fill className="object-cover" sizes="(max-width: 1024px) 100vw, 33vw" unoptimized />
+              <CoverImage src={content.thumbnailUrl} alt={content.title} sizes="(max-width: 1024px) 100vw, 33vw" />
             </div>
           )}
         </div>
@@ -117,6 +117,7 @@ export function ContentDetail({ contentId }: ContentDetailProps) {
             contentId={contentId}
             onUploadComplete={() => {
               queryClient.invalidateQueries({ queryKey: ['admin', 'movie', contentId] });
+              queryClient.invalidateQueries({ queryKey: ['admin', 'encoding'] });
             }}
           />
         </div>
