@@ -15,10 +15,10 @@ type Event struct {
 	Data          json.RawMessage `json:"data"`
 }
 
-// ContentEventData carries content fields for created/updated events.
+// ContentEventData carries content fields for created events.
 // JSON keys use camelCase matching the catalog service API output.
 type ContentEventData struct {
-	ID              string   `json:"id"`
+	ID              string   `json:"contentId"`
 	Title           string   `json:"title"`
 	OriginalTitle   string   `json:"originalTitle,omitempty"`
 	Description     string   `json:"description"`
@@ -65,9 +65,37 @@ func (d ContentEventData) ToSearchDocument() SearchDocument {
 	}
 }
 
+// ContentUpdateData carries an updated event. A nil field has not changed.
+type ContentUpdateData struct {
+	ID           string     `json:"contentId"`
+	ContentType  string     `json:"contentType"`
+	VideoStatus  *string    `json:"videoStatus"`
+	SeasonCount  *int       `json:"seasonCount"`
+	EpisodeCount *int       `json:"episodeCount"`
+	UpdatedAt    *time.Time `json:"updatedAt"`
+}
+
+// ToPartialDocument returns only the received fields, named as in the index mapping.
+func (d ContentUpdateData) ToPartialDocument() map[string]interface{} {
+	fields := map[string]interface{}{"updated_at": time.Now().UTC()}
+	if d.UpdatedAt != nil {
+		fields["updated_at"] = *d.UpdatedAt
+	}
+	if d.VideoStatus != nil {
+		fields["video_status"] = *d.VideoStatus
+	}
+	if d.SeasonCount != nil {
+		fields["season_count"] = *d.SeasonCount
+	}
+	if d.EpisodeCount != nil {
+		fields["episode_count"] = *d.EpisodeCount
+	}
+	return fields
+}
+
 // DeleteEventData carries the content ID for deletion events.
 type DeleteEventData struct {
-	ID string `json:"id"`
+	ID string `json:"contentId"`
 }
 
 // WatchEventData carries watch completion event data.
