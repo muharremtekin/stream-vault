@@ -578,7 +578,7 @@ fi
 
 IS_ARRAY=$(echo "$BODY" | jq 'type' 2>/dev/null || echo "")
 if [ "$IS_ARRAY" = '"array"' ]; then
-  INVOICE_COUNT=$(echo "$BODY" | jq 'length' 2>/dev/null || echo "0")
+  INVOICE_COUNT=$(echo "$BODY" | jq 'if type == "array" then length else 0 end' 2>/dev/null || echo "0")
   if [ "$INVOICE_COUNT" -ge 1 ]; then
     pass "Invoice count = ${INVOICE_COUNT} (>= 1)"
   else
@@ -612,10 +612,10 @@ else
 fi
 
 CANCEL_STATUS=$(echo "$BODY" | jq -r '.status // empty' 2>/dev/null)
-if [ "$CANCEL_STATUS" = "Cancelled" ]; then
-  pass "Subscription status = Cancelled"
+if [ "$CANCEL_STATUS" = "Active" ]; then
+  pass "Subscription status = Active (until period end)"
 else
-  fail "Subscription status = '${CANCEL_STATUS}' (expected Cancelled)"
+  fail "Subscription status = '${CANCEL_STATUS}' (expected Active)"
 fi
 
 CANCELLED_AT=$(echo "$BODY" | jq -r '.cancelledAt // empty' 2>/dev/null)
@@ -623,6 +623,14 @@ if [ -n "$CANCELLED_AT" ] && [ "$CANCELLED_AT" != "null" ]; then
   pass "CancelledAt present"
 else
   fail "CancelledAt missing"
+fi
+
+STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST "${API_URL}/api/subscriptions/me/cancel" \
+  -H "Authorization: Bearer ${TOKEN}")
+if [ "$STATUS" = "409" ]; then
+  pass "Second cancel -> 409"
+else
+  fail "Second cancel -> HTTP ${STATUS} (expected 409)"
 fi
 
 # ══════════════════════════════════════════════════════════
