@@ -386,6 +386,7 @@
     "subscriptionCreated": "Abonelik aktifleştirildi!",
     "subscriptionCancelled": "Abonelik iptal edildi. Planınız dönem sonuna kadar etkin kalır.",
     "planChanged": "Plan başarıyla değiştirildi",
+    "roleUpdatePending": "Planınız etkin, erişiminiz birazdan güncellenecek. Video birkaç dakika içinde açılmazsa çıkış yapıp yeniden giriş yapın.",
     "profileCreated": "Profil oluşturuldu",
     "notificationRead": "Bildirim okundu olarak işaretlendi",
     "allNotificationsRead": "Tüm bildirimler okundu olarak işaretlendi",

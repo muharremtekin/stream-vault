@@ -9,6 +9,11 @@ import { useAuthStore } from '@/lib/stores/auth-store';
 
 vi.mock('next-intl', () => ({ useTranslations: () => (key: string) => key }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+// The wait for the new role has its own tests; here the role is always accepted
+vi.mock('@/lib/api/client', () => ({ refreshSession: vi.fn(async () => 'token') }));
+vi.mock('@/lib/api/auth', () => ({
+  getCurrentUser: vi.fn(async () => ({ id: 'u1', email: 'a@b.co', role: 'Admin', profileCount: 0 })),
+}));
 vi.mock('@/lib/api/subscription', () => ({
   getPlans: vi.fn(async () => plans),
   getInvoices: vi.fn(async () => []),

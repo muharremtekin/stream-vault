@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import { ArrowRight, CreditCard } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -47,8 +47,14 @@ export function ChangePlanModal({
     onConfirm(cardNumber);
   };
 
+  // The dialog closes itself when the payment in progress ends. The callback
+  // stays the same while the user types: Modal moves the focus when it changes.
+  const handleClose = useCallback(() => {
+    if (!isChanging) onClose();
+  }, [isChanging, onClose]);
+
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={t('title')} size="md">
+    <Modal isOpen={isOpen} onClose={handleClose} title={t('title')} size="md">
       <div className="space-y-4">
         <div className="flex items-center justify-center gap-4 rounded-md bg-muted/50 p-4">
           <div className="text-center">
@@ -102,7 +108,7 @@ export function ChangePlanModal({
           >
             {t('confirm')}
           </Button>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" onClick={handleClose} disabled={isChanging}>
             {tCommon('cancel')}
           </Button>
         </div>

@@ -386,6 +386,7 @@
     "subscriptionCreated": "Subscription activated!",
     "subscriptionCancelled": "Subscription cancelled. Your plan stays active until the period ends.",
     "planChanged": "Plan changed successfully",
+    "roleUpdatePending": "Your plan is active, but your access is still being updated. If a video does not play in a few minutes, sign out and in again.",
     "profileCreated": "Profile created",
     "notificationRead": "Notification marked as read",
     "allNotificationsRead": "All notifications marked as read",
