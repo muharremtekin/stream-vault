@@ -33,6 +33,8 @@ func validConfig() *Config {
 		RabbitMQ: RabbitMQConfig{URL: "amqp://localhost:5672/%2f"},
 		JWT:      JWTConfig{Secret: strings.Repeat("x", MinJWTSecretBytes)},
 		SMTP:     SMTPConfig{Host: "localhost", Port: 1025, From: "noreply@streamvault.com"},
+
+		UserService: UserServiceConfig{GRPCAddr: "localhost:50056"},
 	}
 }
 
@@ -88,6 +90,7 @@ func TestLoad_WithEnvOverride_UsesEnvironment(t *testing.T) {
 	t.Setenv("NOTIFICATION_JWT_SECRET", strings.Repeat("x", MinJWTSecretBytes))
 	t.Setenv("NOTIFICATION_SMTP_HOST", "mailpit")
 	t.Setenv("NOTIFICATION_SMTP_PORT", "2525")
+	t.Setenv("NOTIFICATION_USER_SERVICE_GRPC_ADDR", "user-service:50056")
 
 	cfg, err := Load(repoConfigPath)
 	if err != nil {
@@ -95,6 +98,9 @@ func TestLoad_WithEnvOverride_UsesEnvironment(t *testing.T) {
 	}
 	if cfg.SMTP.Host != "mailpit" || cfg.SMTP.Port != 2525 {
 		t.Fatalf("environment not applied: %+v", cfg.SMTP)
+	}
+	if cfg.UserService.GRPCAddr != "user-service:50056" {
+		t.Fatalf("environment not applied: %+v", cfg.UserService)
 	}
 }
 
@@ -113,5 +119,14 @@ func TestLoad_WithEmptySMTPHost_ReturnsError(t *testing.T) {
 
 	if err := validate(cfg); err == nil {
 		t.Fatal("expected empty SMTP host to fail validation")
+	}
+}
+
+func TestLoad_WithEmptyUserServiceAddress_ReturnsError(t *testing.T) {
+	cfg := validConfig()
+	cfg.UserService.GRPCAddr = ""
+
+	if err := validate(cfg); err == nil {
+		t.Fatal("expected empty user-service address to fail validation")
 	}
 }

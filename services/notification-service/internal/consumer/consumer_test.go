@@ -50,7 +50,7 @@ func testDependencies(t *testing.T) (*dispatcher.Dispatcher, *template.Engine, *
 	}
 	notifications := &fakeNotificationStore{}
 	d := dispatcher.NewDispatcher(notifications, fakePreferencesStore{}, nil, nil,
-		dispatcher.NewInAppSender(ws.NewHub(1)))
+		dispatcher.NewInAppSender(ws.NewHub(1)), nil)
 	return d, tmpl, notifications
 }
 

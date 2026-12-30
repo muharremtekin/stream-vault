@@ -20,6 +20,13 @@ type Config struct {
 	SMTP      SMTPConfig      `mapstructure:"smtp"`
 	Logging   LoggingConfig   `mapstructure:"logging"`
 	OTel      OTelConfig      `mapstructure:"otel"`
+
+	UserService UserServiceConfig `mapstructure:"user_service"`
+}
+
+// UserServiceConfig holds the gRPC address of user-service.
+type UserServiceConfig struct {
+	GRPCAddr string `mapstructure:"grpc_addr"`
 }
 
 // OTelConfig holds OpenTelemetry tracing settings.
@@ -140,6 +147,9 @@ func validate(cfg *Config) error {
 	}
 	if cfg.SMTP.From == "" {
 		return fmt.Errorf("smtp.from must not be empty")
+	}
+	if cfg.UserService.GRPCAddr == "" {
+		return fmt.Errorf("user_service.grpc_addr must not be empty")
 	}
 	if strings.TrimSpace(cfg.JWT.Secret) == "" {
 		return fmt.Errorf("jwt.secret must not be empty")

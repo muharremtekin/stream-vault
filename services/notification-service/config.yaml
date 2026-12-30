@@ -35,6 +35,9 @@ smtp:
   port: 1025
   from: "noreply@streamvault.com"
 
+user_service:
+  grpc_addr: "localhost:50056"
+
 logging:
   level: "info"
   format: "json"

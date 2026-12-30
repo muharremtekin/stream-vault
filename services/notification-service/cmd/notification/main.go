@@ -29,6 +29,7 @@ import (
 	"github.com/streamvault/notification-service/internal/store"
 	"github.com/streamvault/notification-service/internal/telemetry"
 	"github.com/streamvault/notification-service/internal/template"
+	"github.com/streamvault/notification-service/internal/userclient"
 	ws "github.com/streamvault/notification-service/internal/websocket"
 )
 
@@ -136,7 +137,16 @@ func main() {
 	emailSender := dispatcher.NewEmailSender(cfg.SMTP.Host, cfg.SMTP.Port, cfg.SMTP.From)
 	pushSender := dispatcher.NewPushSender()
 	inAppSender := dispatcher.NewInAppSender(hub)
-	dispatch := dispatcher.NewDispatcher(notifStore, prefStore, emailSender, pushSender, inAppSender)
+	users, err := userclient.New(cfg.UserService.GRPCAddr)
+	if err != nil {
+		log.Fatal().Err(err).Msg("failed to create user-service client")
+	}
+	defer func() {
+		if err := users.Close(); err != nil {
+			log.Error().Err(err).Msg("closing user-service connection failed")
+		}
+	}()
+	dispatch := dispatcher.NewDispatcher(notifStore, prefStore, emailSender, pushSender, inAppSender, users)
 
 	// Start RabbitMQ consumers (only if connected)
 	var subConsumer *consumer.SubscriptionConsumer
