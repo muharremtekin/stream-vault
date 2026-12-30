@@ -169,6 +169,39 @@ public class ChangePlanSagaTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_CancelledSubscription_IsRefusedWithoutCharge()
+    {
+        SetupUpgrade();
+        _activeSubscription.CancelledAt = DateTime.UtcNow;
+
+        var act = () => _saga.ExecuteAsync(
+            _subscriptionId, _premiumPlanId, CardNumber, null, CancellationToken.None);
+
+        await act.Should().ThrowAsync<SubscriptionCancelledException>();
+        _payGateway.Verify(g => g.ChargeAsync(
+            It.IsAny<string>(), It.IsAny<decimal>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _activeSubscription.PlanId.Should().Be(_standardPlanId);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_CancelledWhileCharging_RefundsAndThrowsConflict()
+    {
+        SetupUpgrade();
+        _unitOfWork.SetupSequence(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(1)
+            .ThrowsAsync(new SubscriptionCancelledException("cancelled"))
+            .ReturnsAsync(1)
+            .ReturnsAsync(1);
+
+        var act = () => _saga.ExecuteAsync(
+            _subscriptionId, _premiumPlanId, CardNumber, null, CancellationToken.None);
+
+        await act.Should().ThrowAsync<SubscriptionCancelledException>();
+        _payGateway.Verify(g => g.RefundAsync(
+            "txn_upgrade", It.IsAny<decimal>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_Downgrade_CreatesNegativePayment()
     {
         SetupDowngrade();

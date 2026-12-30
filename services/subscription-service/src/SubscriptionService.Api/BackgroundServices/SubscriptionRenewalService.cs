@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using SubscriptionService.Application.DTOs;
 using SubscriptionService.Application.Events;
 using SubscriptionService.Application.Interfaces;
+using SubscriptionService.Domain.Entities;
 using SubscriptionService.Domain.Enums;
 using SubscriptionService.Domain.Events;
 
@@ -100,29 +101,47 @@ public class SubscriptionRenewalService : BackgroundService
                 })
                 .ToArray();
 
-            if (toExpire.Length > 0)
+            var expired = toExpire.Length > 0
+                ? await subscriptionRepository.ExpireSubscriptionsAsync(toExpire, processedAtUtc, cancellationToken)
+                : [];
+            var renewed = renewals.Length > 0
+                ? await subscriptionRepository.UpdateRenewalBatchAsync(renewals, cancellationToken)
+                : [];
+
+            foreach (var subscription in expired)
             {
-                var expiredCount = await subscriptionRepository
-                    .ExpireSubscriptionsAsync(toExpire, processedAtUtc, cancellationToken);
-                totalExpired += expiredCount;
+                await outboxRepository.AddAsync(new OutboxMessage
+                {
+                    EventType = "subscription.expired",
+                    Payload = EventEnvelope.Serialize("subscription.subscription.expired", new SubscriptionExpiredEvent(
+                        subscription.Id,
+                        subscription.UserId,
+                        subscription.PlanId,
+                        subscription.PeriodEnd,
+                        processedAtUtc))
+                }, cancellationToken);
             }
 
-            if (renewals.Length > 0)
+            foreach (var subscription in renewed)
             {
-                await subscriptionRepository.UpdateRenewalBatchAsync(renewals, cancellationToken);
-
-                foreach (var renewal in renewals)
+                await outboxRepository.AddAsync(new OutboxMessage
                 {
-                    var source = expiredSubscriptions.Single(subscription => subscription.Id == renewal.SubscriptionId);
-                    await outboxRepository.AddAsync(new Domain.Entities.OutboxMessage
-                    {
-                        EventType = "subscription.renewed",
-                        Payload = BuildRenewalPayload(source, renewal.NewPeriodStart, renewal.NewPeriodEnd)
-                    }, cancellationToken);
-                }
+                    EventType = "subscription.renewed",
+                    Payload = EventEnvelope.Serialize("subscription.subscription.renewed", new SubscriptionRenewedEvent(
+                        subscription.Id,
+                        subscription.UserId,
+                        subscription.PlanId,
+                        subscription.PeriodStart,
+                        subscription.PeriodEnd))
+                }, cancellationToken);
+            }
 
+            var changed = expired.Count + renewed.Count;
+            if (changed > 0)
+            {
                 await unitOfWork.SaveChangesAsync(cancellationToken);
-                totalRenewed += renewals.Length;
+                totalExpired += expired.Count;
+                totalRenewed += renewed.Count;
             }
 
             stopwatch.Stop();
@@ -134,11 +153,12 @@ public class SubscriptionRenewalService : BackgroundService
                 "Processed renewal batch {BatchNumber}. Retrieved={RetrievedCount}, Renewed={RenewedCount}, Expired={ExpiredCount}, DurationMs={DurationMs}.",
                 batchNumber,
                 expiredSubscriptions.Count,
-                renewals.Length,
-                toExpire.Length,
+                renewed.Count,
+                expired.Count,
                 stopwatch.Elapsed.TotalMilliseconds);
 
-            if (expiredSubscriptions.Count < _options.BatchSize)
+            // A full batch that changed nothing would be read again at once.
+            if (changed == 0 || expiredSubscriptions.Count < _options.BatchSize)
             {
                 break;
             }
@@ -155,16 +175,4 @@ public class SubscriptionRenewalService : BackgroundService
         }
     }
 
-    private static string BuildRenewalPayload(
-        ExpiredSubscriptionBatchItem subscription,
-        DateTime newPeriodStart,
-        DateTime newPeriodEnd)
-    {
-        return EventEnvelope.Serialize("subscription.subscription.renewed", new SubscriptionRenewedEvent(
-            subscription.Id,
-            subscription.UserId,
-            subscription.PlanId,
-            newPeriodStart,
-            newPeriodEnd));
-    }
 }

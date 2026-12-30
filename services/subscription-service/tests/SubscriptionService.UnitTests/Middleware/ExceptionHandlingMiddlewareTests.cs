@@ -12,7 +12,8 @@ public class ExceptionHandlingMiddlewareTests
     public static TheoryData<Exception> Conflicts => new()
     {
         new ActiveSubscriptionExistsException(),
-        new IdempotencyConflictException()
+        new IdempotencyConflictException(),
+        new SubscriptionCancelledException("cancelled")
     };
 
     [Theory]

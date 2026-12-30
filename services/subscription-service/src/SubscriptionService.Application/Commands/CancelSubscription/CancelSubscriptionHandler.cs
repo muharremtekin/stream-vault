@@ -42,8 +42,11 @@ public class CancelSubscriptionHandler
         if (subscription.Status != SubscriptionStatus.Active)
             throw new InvalidOperationException("Only active subscriptions can be cancelled.");
 
+        if (subscription.CancelledAt is not null)
+            throw new SubscriptionCancelledException("The subscription is already cancelled.");
+
+        // The status stays Active: the user keeps the plan until the period ends.
         var now = DateTime.UtcNow;
-        subscription.Status = SubscriptionStatus.Cancelled;
         subscription.CancelledAt = now;
         subscription.AutoRenew = false;
 

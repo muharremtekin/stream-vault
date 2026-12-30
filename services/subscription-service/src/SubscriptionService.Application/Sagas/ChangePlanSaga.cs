@@ -154,7 +154,7 @@ public class ChangePlanSaga
             }
 
             // Stays a 409; compensation has already returned any charge.
-            if (ex is IdempotencyConflictException)
+            if (ex is IdempotencyConflictException or SubscriptionCancelledException)
                 throw;
 
             throw new PaymentFailedException(
@@ -185,6 +185,9 @@ public class ChangePlanSaga
 
         if (subscription.Status != SubscriptionStatus.Active)
             throw new InvalidOperationException("Only active subscriptions can change plans.");
+
+        if (subscription.CancelledAt is not null)
+            throw new SubscriptionCancelledException("A cancelled subscription cannot change plans.");
 
         if (subscription.PlanId == newPlanId)
             throw new InvalidOperationException("Subscription is already on this plan.");

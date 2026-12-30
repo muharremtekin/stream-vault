@@ -339,6 +339,7 @@ namespace SubscriptionService.Infrastructure.Persistence.Migrations
                         .HasColumnName("auto_renew");
 
                     b.Property<DateTime?>("CancelledAt")
+                        .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("cancelled_at");
 

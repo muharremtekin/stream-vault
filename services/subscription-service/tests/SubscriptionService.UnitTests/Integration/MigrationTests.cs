@@ -41,6 +41,23 @@ public class MigrationTests
         index.Should().BeGreaterThan(pendingCleanup).And.BeGreaterThan(activeCleanup);
     }
 
+    [Fact]
+    public void Script_CancelledSubscriptions_AreRestoredOnePerUserWithoutAnOpenRow()
+    {
+        using var context = CreateContext();
+
+        var script = context.GetService<IMigrator>()
+            .GenerateScript(fromMigration: "20261230120000_AddDuplicateChargeGuards")
+            .ReplaceLineEndings(" ");
+
+        script.Should().Contain("SET status = 'Active', auto_renew = FALSE");
+        script.Should().Contain("status = 'Cancelled' AND cancelled_at IS NOT NULL AND period_end > NOW()");
+        script.Should().Contain("NOT EXISTS");
+        script.Should().Contain("other.status IN ('Active','PendingPayment')");
+        script.Should().Contain("PARTITION BY user_id ORDER BY created_at DESC");
+        script.Should().Contain("row_num = 1");
+    }
+
     private static SubscriptionDbContext CreateContext()
     {
         var options = new DbContextOptionsBuilder<SubscriptionDbContext>()
