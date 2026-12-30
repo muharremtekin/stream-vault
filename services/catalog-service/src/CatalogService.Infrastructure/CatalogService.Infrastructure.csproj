@@ -8,9 +8,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Consul" Version="1.7.*" />
-    <PackageReference Include="MongoDB.Driver" Version="2.*" />
-    <PackageReference Include="RabbitMQ.Client" Version="7.*" />
+    <PackageReference Include="Consul" Version="1.7.14.11" />
+    <PackageReference Include="MongoDB.Driver" Version="2.30.0" />
+    <PackageReference Include="RabbitMQ.Client" Version="7.3.1" />
   </ItemGroup>
 
   <ItemGroup>
