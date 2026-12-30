@@ -22,7 +22,7 @@ run: build
 	./target/release/$(BINARY_NAME)
 
 docker-build:
-	cd ../.. && docker build -f services/encoding-service/Dockerfile -t streamvault/encoding-service:latest services/encoding-service/
+	cd ../.. && docker build -f services/encoding-service/Dockerfile -t streamvault/encoding-service:latest .
 
 help:
 	@echo "Available targets:"
