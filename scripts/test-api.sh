@@ -127,18 +127,11 @@ test_endpoint DELETE "/api/watchlist/$WATCHLIST_ID" 204 "" "$TOKEN"
 echo ""
 echo "[Rate Limit]"
 echo -e "  ${YELLOW}INFO${NC} Sending rapid parallel requests to exhaust burst bucket..."
-RATE_LOG=$(mktemp)
 
-# Send bursts of parallel requests to overwhelm the token bucket
-for batch in $(seq 1 10); do
-  for i in $(seq 1 50); do
-    curl -s -o /dev/null -w "%{http_code}\n" "$API_URL/health" >> "$RATE_LOG" &
-  done
-  wait
-done
-
-RATE_429=$(grep -c "429" "$RATE_LOG" 2>/dev/null || echo "0")
-rm -f "$RATE_LOG"
+# One curl process: starting one per request can be slower than the bucket refills.
+# The health routes are not limited, so this uses a public one that is.
+RATE_429=$(curl -s --parallel --parallel-max 50 -o /dev/null -w "%{http_code}\n" \
+  "$API_URL/api/plans?attempt=[1-500]" | grep -c "429" || true)
 
 if [ "$RATE_429" -gt 0 ]; then
   echo -e "  ${GREEN}PASS${NC} Rate limit triggered ($RATE_429 x 429 responses)"
