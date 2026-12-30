@@ -1,4 +1,6 @@
 #!/bin/sh
+# Fills the search index from the catalog API. Documents are replaced whole, so
+# view_count goes back to 0.
 set -e
 
 CATALOG_URL="${CATALOG_URL:-http://localhost:5002}"
@@ -43,7 +45,7 @@ seed_content() {
                 genres: (.genres // []),
                 tags: (.tags // []),
                 cast_names: (if .cast then [.cast[].name] else [] end),
-                director: (.director // ""),
+                director: (.director // .creator // ""),
                 release_year: (.releaseYear // 0),
                 maturity_rating: (.maturityRating // ""),
                 average_rating: (.averageRating // 0),
@@ -53,8 +55,8 @@ seed_content() {
                 thumbnail_url: (.thumbnailUrl // ""),
                 banner_url: (.bannerUrl // ""),
                 duration_seconds: (if $ct == "movie" then ((.durationMinutes // 0) * 60) else 0 end),
-                season_count: (.seasonCount // 0),
-                episode_count: (.episodeCount // 0),
+                season_count: (.totalSeasons // 0),
+                episode_count: (.totalEpisodes // 0),
                 created_at: (.createdAt // "2026-01-01T00:00:00Z"),
                 updated_at: (.updatedAt // "2026-01-01T00:00:00Z")
             }')
