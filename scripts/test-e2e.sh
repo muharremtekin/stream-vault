@@ -304,7 +304,8 @@ if [ -n "$MOVIE_TITLE" ]; then
   # Wait a bit for ES indexing (catalog event → search service consumer)
   sleep 2
 
-  SEARCH_Q=$(echo "$MOVIE_TITLE" | head -c 20)
+  # The whole title: a title cut in the middle of a word is not found.
+  SEARCH_Q="$MOVIE_TITLE"
   RESP=$(curl -s -w "\n%{http_code}" "${API_URL}/api/search?q=$(echo "$SEARCH_Q" | jq -sRr @uri)" \
     -H "Authorization: Bearer ${TOKEN}")
   STATUS=$(echo "$RESP" | tail -1)
