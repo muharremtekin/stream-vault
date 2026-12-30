@@ -487,7 +487,18 @@
       "arguments": {}
     }
   ],
-  "policies": [],
+  "policies": [
+    {
+      "vhost": "/",
+      "name": "encoding-jobs-timeout",
+      "pattern": "^encoding\\.jobs$",
+      "apply-to": "queues",
+      "definition": {
+        "consumer-timeout": 86400000
+      },
+      "priority": 0
+    }
+  ],
   "parameters": [],
   "global_parameters": []
 }

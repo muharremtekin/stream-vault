@@ -117,6 +117,10 @@ impl PipelineOrchestrator {
 
 #[async_trait]
 impl JobProcessor for PipelineOrchestrator {
+    async fn mark_queued(&self, job: &EncodingJob) {
+        store::insert_job(&self.store, Job::queued(job)).await;
+    }
+
     #[tracing::instrument(skip_all, fields(job_id = %job.job_id, content_id = %job.content_id))]
     async fn process(&self, job: EncodingJob) -> Result<()> {
         let start = Instant::now();
