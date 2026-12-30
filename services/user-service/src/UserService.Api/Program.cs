@@ -174,6 +174,9 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
 builder.Services.AddAuthorization();
 
 // Health checks
+// Singleton: AddCheck<T> would create a new instance, and so a new RabbitMQ
+// connection that nobody closes, for every probe.
+builder.Services.AddSingleton<RabbitMqHealthCheck>();
 builder.Services.AddHealthChecks()
     .AddNpgSql(
         builder.Configuration.GetConnectionString("DefaultConnection")
