@@ -2,11 +2,13 @@ package progress
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
+	"github.com/rs/zerolog/log"
 
 	"github.com/streamvault/streaming-service/internal/messaging"
 )
@@ -51,5 +53,13 @@ func (w *watchCompletedPublisher) PublishWatchCompleted(ctx context.Context, use
 		},
 	}
 
-	return w.publisher.PublishWatchCompleted(ctx, event)
+	err = w.publisher.PublishWatchCompleted(ctx, event)
+	// Let the next progress save try again. Not after a timeout: the event is
+	// already sent then and usually still arrives.
+	if err != nil && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
+		if delErr := w.redis.Del(context.WithoutCancel(ctx), dedupKey).Err(); delErr != nil {
+			log.Warn().Err(delErr).Str("key", dedupKey).Msg("failed to release the watch completed key")
+		}
+	}
+	return err
 }
