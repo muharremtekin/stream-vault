@@ -23,6 +23,8 @@ server:
   port: 8080
   read_timeout: 15s
   write_timeout: 15s
+upload:
+  timeout: 30m
 ratelimit:
   requests_per_second: 100
   burst: 200
@@ -94,6 +96,16 @@ func TestLoad_WithShortJWTSecret_ReturnsError(t *testing.T) {
 	_, err := Load(repoConfigPath)
 	if err == nil || !strings.Contains(err.Error(), "jwt.secret") {
 		t.Fatalf("Load error = %v, want a jwt.secret error", err)
+	}
+}
+
+func TestLoad_WithZeroUploadTimeout_ReturnsError(t *testing.T) {
+	t.Setenv("GATEWAY_JWT_SECRET", testSecret)
+	t.Setenv("GATEWAY_UPLOAD_TIMEOUT", "0s")
+
+	_, err := Load(repoConfigPath)
+	if err == nil || !strings.Contains(err.Error(), "upload.timeout") {
+		t.Fatalf("Load error = %v, want an upload.timeout error", err)
 	}
 }
 

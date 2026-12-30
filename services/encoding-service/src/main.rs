@@ -31,7 +31,7 @@ use tracing_subscriber::EnvFilter;
 
 use crate::messaging::consumer::JobConsumer;
 use crate::messaging::publisher::ResultPublisher;
-use crate::pipeline::orchestrator::PipelineOrchestrator;
+use crate::pipeline::orchestrator::{delete_leftover_job_dirs, PipelineOrchestrator};
 use crate::storage::minio::MinIOClient;
 use crate::storage::StorageClient;
 
@@ -178,6 +178,9 @@ async fn main() -> anyhow::Result<()> {
 
     // Create temp directory
     tokio::fs::create_dir_all(&cfg.encoding.temp_dir).await?;
+    if let Err(e) = delete_leftover_job_dirs(&cfg.encoding.temp_dir).await {
+        warn!(error = %e, "failed to delete leftover job directories");
+    }
 
     // Storage
     let storage: Arc<dyn StorageClient> = Arc::new(MinIOClient::new(&cfg.minio).await?);
@@ -188,7 +191,10 @@ async fn main() -> anyhow::Result<()> {
     );
     let rabbit_pub_health = Arc::clone(&rabbit_publisher);
     let rabbit_check: Arc<dyn Fn() -> bool + Send + Sync> =
-        Arc::new(move || rabbit_pub_health.connection().status().connected());
+        Arc::new(move || rabbit_pub_health.is_connected());
+    let rabbit_pub_reconnect = Arc::clone(&rabbit_publisher);
+    let rabbit_reconnect_handle =
+        tokio::spawn(async move { rabbit_pub_reconnect.keep_connected().await });
     let rabbit_pub_shutdown = Arc::clone(&rabbit_publisher);
     let publisher: Arc<dyn ResultPublisher> = rabbit_publisher;
     info!("rabbitmq publisher initialized");
@@ -305,14 +311,14 @@ async fn main() -> anyhow::Result<()> {
         client.deregister().await;
     }
 
-    // 2. Signal consumer to stop accepting new jobs
+    // 2. Signal consumer to return its jobs to the queue
     let _ = shutdown_tx.send(true);
 
     // 3. Signal HTTP and gRPC servers to stop accepting new connections
     let _ = http_shutdown_tx.send(());
     let _ = grpc_shutdown_tx.send(());
 
-    // 4. Wait for consumer to finish current job (60s timeout for encoding)
+    // 4. Wait for consumer (it may be in a reconnect backoff of up to 30s)
     tokio::select! {
         _ = consumer_handle => info!("consumer stopped"),
         _ = tokio::time::sleep(std::time::Duration::from_secs(60)) => {
@@ -337,6 +343,7 @@ async fn main() -> anyhow::Result<()> {
     }
 
     // 7. Close RabbitMQ publisher connection
+    rabbit_reconnect_handle.abort();
     rabbit_pub_shutdown.close().await;
 
     // 8. Shutdown OpenTelemetry

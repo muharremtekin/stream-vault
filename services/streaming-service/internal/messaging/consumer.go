@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/streamvault/streaming-service/internal/amqpconn"
 	"github.com/streamvault/streaming-service/internal/config"
 	"github.com/streamvault/streaming-service/internal/telemetry"
 )
@@ -46,7 +47,7 @@ type EncodingOutput struct {
 }
 
 type Consumer struct {
-	conn        *amqp.Connection
+	conn        *amqpconn.Conn
 	channel     *amqp.Channel
 	redisClient *redis.Client
 	queueName   string
@@ -54,45 +55,28 @@ type Consumer struct {
 	done        chan struct{}
 }
 
-func NewConsumer(conn *amqp.Connection, cfg config.RabbitMQConfig, redisClient *redis.Client) (*Consumer, error) {
-	ch, err := conn.Channel()
-	if err != nil {
-		return nil, fmt.Errorf("opening rabbitmq channel for consumer: %w", err)
-	}
-
-	if err := ch.Qos(cfg.Prefetch, 0, false); err != nil {
-		return nil, fmt.Errorf("setting consumer prefetch: %w", err)
-	}
-
+func NewConsumer(conn *amqpconn.Conn, cfg config.RabbitMQConfig, redisClient *redis.Client) *Consumer {
 	return &Consumer{
 		conn:        conn,
-		channel:     ch,
 		redisClient: redisClient,
 		queueName:   cfg.ResultQueue,
 		prefetch:    cfg.Prefetch,
 		done:        make(chan struct{}),
-	}, nil
+	}
 }
 
+// Start consumes until ctx ends or Stop is called. Only Start uses the channel,
+// so it also closes it.
 func (c *Consumer) Start(ctx context.Context) {
-	for {
+	for c.reconnect(ctx) {
 		if err := c.consumeLoop(ctx); err != nil {
 			log.Error().Err(err).Msg("consumer loop exited with error")
 		}
+	}
 
-		select {
-		case <-c.done:
-			log.Info().Msg("consumer stopping (done signal)")
-			return
-		case <-ctx.Done():
-			log.Info().Msg("consumer stopping (context cancelled)")
-			return
-		default:
-		}
-
-		if !c.reconnect(ctx) {
-			return
-		}
+	log.Info().Msg("consumer stopping")
+	if c.channel != nil {
+		c.channel.Close()
 	}
 }
 
@@ -129,7 +113,8 @@ func (c *Consumer) consumeLoop(ctx context.Context) error {
 
 func (c *Consumer) reconnect(ctx context.Context) bool {
 	backoff := time.Second
-	maxBackoff := 30 * time.Second
+	// Short, because amqpconn already waits between dials and a failed attempt here is free.
+	maxBackoff := 5 * time.Second
 
 	for {
 		select {
@@ -140,11 +125,9 @@ func (c *Consumer) reconnect(ctx context.Context) bool {
 		case <-time.After(backoff):
 		}
 
-		log.Info().Dur("backoff", backoff).Msg("attempting consumer channel recreation")
-
 		ch, err := c.conn.Channel()
 		if err != nil {
-			log.Error().Err(err).Msg("failed to recreate consumer channel")
+			log.Warn().Err(err).Msg("failed to open consumer channel")
 			backoff = min(backoff*2, maxBackoff)
 			continue
 		}
@@ -160,16 +143,13 @@ func (c *Consumer) reconnect(ctx context.Context) bool {
 			c.channel.Close()
 		}
 		c.channel = ch
-		log.Info().Msg("consumer channel recreated successfully")
+		log.Info().Msg("consumer channel opened")
 		return true
 	}
 }
 
 func (c *Consumer) Stop() {
 	close(c.done)
-	if c.channel != nil {
-		c.channel.Close()
-	}
 }
 
 var consumeTracer = otel.Tracer("streaming-service/messaging")
@@ -244,10 +224,14 @@ func (c *Consumer) handleResult(ctx context.Context, msg amqp.Delivery) {
 	if result.Status == "completed" {
 		key := fmt.Sprintf("stream-info:%s", result.ContentID)
 		data, _ := json.Marshal(result)
-		if err := c.redisClient.Set(ctx, key, data, 0).Err(); err != nil {
-			log.Error().Err(err).Str("content_id", result.ContentID).Msg("failed to cache stream info")
-			span.RecordError(err)
-			msg.Nack(false, true)
+		cached := retryOrDeadLetter(ctx, msg, retryDelays, func() error {
+			if err := c.redisClient.Set(ctx, key, data, 0).Err(); err != nil {
+				span.RecordError(err)
+				return fmt.Errorf("caching stream info of %s: %w", result.ContentID, err)
+			}
+			return nil
+		})
+		if !cached {
 			return
 		}
 		log.Info().Str("content_id", result.ContentID).Msg("stream info cached")

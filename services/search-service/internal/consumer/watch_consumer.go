@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/streamvault/search-service/internal/amqpconn"
 	"github.com/streamvault/search-service/internal/config"
 	"github.com/streamvault/search-service/internal/elasticsearch"
 	"github.com/streamvault/search-service/internal/model"
@@ -24,7 +25,7 @@ var watchTracer = otel.Tracer("search-service/consumer/watch")
 
 // WatchConsumer consumes watch events and updates view counts and trending data.
 type WatchConsumer struct {
-	conn        *amqp.Connection
+	conn        *amqpconn.Conn
 	channel     *amqp.Channel
 	indexer     *elasticsearch.Indexer
 	redisClient *redis.Client
@@ -35,31 +36,21 @@ type WatchConsumer struct {
 }
 
 // NewWatchConsumer creates a new WatchConsumer.
-func NewWatchConsumer(conn *amqp.Connection, cfg config.RabbitMQConfig, indexer *elasticsearch.Indexer, redisClient *redis.Client, trendingSvc *trending.Service) (*WatchConsumer, error) {
-	ch, err := conn.Channel()
-	if err != nil {
-		return nil, fmt.Errorf("opening rabbitmq channel for watch consumer: %w", err)
-	}
-
-	if err := ch.Qos(cfg.Prefetch, 0, false); err != nil {
-		return nil, fmt.Errorf("setting watch consumer prefetch: %w", err)
-	}
-
+func NewWatchConsumer(conn *amqpconn.Conn, cfg config.RabbitMQConfig, indexer *elasticsearch.Indexer, redisClient *redis.Client, trendingSvc *trending.Service) *WatchConsumer {
 	return &WatchConsumer{
 		conn:        conn,
-		channel:     ch,
 		indexer:     indexer,
 		redisClient: redisClient,
 		trendingSvc: trendingSvc,
 		queueName:   cfg.WatchQueue,
 		prefetch:    cfg.Prefetch,
 		done:        make(chan struct{}),
-	}, nil
+	}
 }
 
 // Start begins consuming messages with reconnection logic.
 func (c *WatchConsumer) Start(ctx context.Context) {
-	for {
+	for c.reconnect(ctx) {
 		if err := c.consumeLoop(ctx); err != nil {
 			log.Error().Err(err).Msg("watch consumer loop exited with error")
 		}
@@ -73,19 +64,13 @@ func (c *WatchConsumer) Start(ctx context.Context) {
 			return
 		default:
 		}
-
-		if !c.reconnect(ctx) {
-			return
-		}
 	}
 }
 
-// Stop signals the consumer to stop.
+// Stop signals the consumer to stop. The channel closes with the connection, so
+// that a message that is already processed can still be acked.
 func (c *WatchConsumer) Stop() {
 	close(c.done)
-	if c.channel != nil {
-		c.channel.Close()
-	}
 }
 
 func (c *WatchConsumer) consumeLoop(ctx context.Context) error {
@@ -163,12 +148,14 @@ func (c *WatchConsumer) handleMessage(ctx context.Context, msg amqp.Delivery) {
 		return
 	}
 
-	if err := c.indexer.IncrementViewCount(ctx, data.ContentID); err != nil {
-		log.Error().Err(err).Str("content_id", data.ContentID).Msg("failed to increment view count in ES")
-		msg.Nack(false, true)
+	if !retryOrDeadLetter(ctx, msg, retryDelays, func() error {
+		return c.indexer.IncrementViewCount(ctx, data.ContentID)
+	}) {
 		return
 	}
 
+	// The Redis counters are best effort. Retrying them here would count the view in
+	// Elasticsearch again.
 	c.trendingSvc.IncrementViewCount(ctx, data.ContentID)
 
 	today := time.Now().UTC().Format("2006-01-02")
@@ -185,7 +172,8 @@ func (c *WatchConsumer) handleMessage(ctx context.Context, msg amqp.Delivery) {
 
 func (c *WatchConsumer) reconnect(ctx context.Context) bool {
 	backoff := time.Second
-	maxBackoff := 30 * time.Second
+	// Short, because amqpconn already waits between dials and a failed attempt here is free.
+	maxBackoff := 5 * time.Second
 
 	for {
 		select {

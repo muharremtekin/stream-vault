@@ -3,6 +3,10 @@ server:
   read_timeout: 300s
   write_timeout: 300s
 
+upload:
+  # Replaces the server and streaming-service timeouts for /api/stream/upload
+  timeout: 30m
+
 jwt:
   secret: ""
   issuer: "streamvault"

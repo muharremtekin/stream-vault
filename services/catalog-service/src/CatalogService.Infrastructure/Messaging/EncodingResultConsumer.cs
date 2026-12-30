@@ -17,6 +17,15 @@ namespace CatalogService.Infrastructure.Messaging;
 
 public class EncodingResultConsumer : BackgroundService
 {
+    // Waits between the tries of one message; after the last try it goes to the dead-letter queue.
+    private static readonly TimeSpan[] RetryDelays =
+    [
+        TimeSpan.FromSeconds(1),
+        TimeSpan.FromSeconds(5),
+        TimeSpan.FromSeconds(15),
+        TimeSpan.FromSeconds(60)
+    ];
+
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<EncodingResultConsumer> _logger;
     private readonly string _connectionString;
@@ -73,39 +82,7 @@ public class EncodingResultConsumer : BackgroundService
 
         var consumer = new AsyncEventingBasicConsumer(channel);
 
-        consumer.ReceivedAsync += async (_, ea) =>
-        {
-            try
-            {
-                var body = ea.Body.ToArray();
-                var json = Encoding.UTF8.GetString(body);
-
-                _logger.LogDebug("Received encoding result: {Json}", json);
-
-                var message = Parse(json);
-                if (message is null)
-                {
-                    _logger.LogWarning("Failed to deserialize encoding result message");
-                    await channel.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: false, cancellationToken: stoppingToken);
-                    return;
-                }
-
-                if (await HandleMessageAsync(message, stoppingToken))
-                {
-                    await channel.BasicAckAsync(ea.DeliveryTag, multiple: false, cancellationToken: stoppingToken);
-                }
-                else
-                {
-                    // Retrying cannot help, so keep the message in the dead-letter queue.
-                    await channel.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: false, cancellationToken: stoppingToken);
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error processing encoding result message");
-                await channel.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: true, cancellationToken: stoppingToken);
-            }
-        };
+        consumer.ReceivedAsync += (_, ea) => ProcessDeliveryAsync(channel, ea, RetryDelays, stoppingToken);
 
         await channel.BasicConsumeAsync(
             queue: _queueName,
@@ -117,6 +94,67 @@ public class EncodingResultConsumer : BackgroundService
         var tcs = new TaskCompletionSource();
         stoppingToken.Register(() => tcs.TrySetResult());
         await tcs.Task;
+    }
+
+    internal async Task ProcessDeliveryAsync(
+        IChannel channel, BasicDeliverEventArgs ea, TimeSpan[] retryDelays, CancellationToken stoppingToken)
+    {
+        try
+        {
+            var body = ea.Body.ToArray();
+            var json = Encoding.UTF8.GetString(body);
+
+            _logger.LogDebug("Received encoding result: {Json}", json);
+
+            var message = Parse(json);
+            if (message is null)
+            {
+                _logger.LogWarning("Failed to deserialize encoding result message");
+                await channel.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: false, cancellationToken: stoppingToken);
+                return;
+            }
+
+            if (await HandleWithRetryAsync(message, retryDelays, stoppingToken))
+            {
+                await channel.BasicAckAsync(ea.DeliveryTag, multiple: false, cancellationToken: stoppingToken);
+            }
+            else
+            {
+                // Retrying cannot help, so keep the message in the dead-letter queue.
+                await channel.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: false, cancellationToken: stoppingToken);
+            }
+        }
+        catch (Exception ex) when (stoppingToken.IsCancellationRequested)
+        {
+            // Without ack or nack the broker delivers the message again.
+            _logger.LogInformation(ex, "Shutdown interrupted an encoding result message, it stays in the queue");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error processing encoding result message");
+            await channel.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: false, cancellationToken: stoppingToken);
+        }
+    }
+
+    private async Task<bool> HandleWithRetryAsync(
+        EncodingResultMessage message, TimeSpan[] retryDelays, CancellationToken cancellationToken)
+    {
+        foreach (var delay in retryDelays)
+        {
+            try
+            {
+                return await HandleMessageAsync(message, cancellationToken);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex,
+                    "Error processing encoding result for JobId={JobId}, next try in {Delay}",
+                    message.JobId, delay);
+                await Task.Delay(delay, cancellationToken);
+            }
+        }
+
+        return await HandleMessageAsync(message, cancellationToken);
     }
 
     // Results arrive in the event envelope (rule 3.4). Messages queued before that are flat.

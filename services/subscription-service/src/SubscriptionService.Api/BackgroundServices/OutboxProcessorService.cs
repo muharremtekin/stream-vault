@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using Microsoft.Extensions.Options;
+using RabbitMQ.Client.Exceptions;
 using SubscriptionService.Application.Interfaces;
 
 namespace SubscriptionService.Api.BackgroundServices;
@@ -143,6 +144,14 @@ public class OutboxProcessorService : BackgroundService
                     _logger.LogInformation(
                         "Published outbox message {MessageId} to '{Exchange}' with routing key '{RoutingKey}'.",
                         message.Id, Exchange, message.EventType);
+                }
+                catch (Exception ex) when (ex is BrokerUnreachableException or AlreadyClosedException or TimeoutException)
+                {
+                    // The connection failed, not the message, so its retries stay for real failures.
+                    _logger.LogWarning(ex,
+                        "Connection problem at outbox message {MessageId}. Trying again in the next cycle.",
+                        message.Id);
+                    return;
                 }
                 catch (Exception ex)
                 {

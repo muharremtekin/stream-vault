@@ -111,15 +111,15 @@ func dispatch(t *testing.T, sender *EmailSender, resolver *fakeResolver, prefs *
 
 	d := NewDispatcher(fakeNotificationStore{}, fakePreferencesStore{prefs: prefs}, sender, nil,
 		NewInAppSender(ws.NewHub(1)), resolver)
-	n, err := d.Dispatch(context.Background(), &DispatchRequest{
+	n := d.Dispatch(context.Background(), &DispatchRequest{
 		UserID:        "user-1",
 		Category:      "subscription",
 		Channels:      []string{"email", "inapp"},
 		EmailSubject:  "Subject",
 		EmailHTMLBody: emailBody,
 	})
-	if err != nil {
-		t.Fatalf("Dispatch: %v", err)
+	if err := d.Save(context.Background(), n); err != nil {
+		t.Fatalf("Save: %v", err)
 	}
 	return n.Channels[0].Status, n.Channels[1].Status
 }

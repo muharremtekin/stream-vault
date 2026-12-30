@@ -16,6 +16,12 @@ func Recovery() func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			defer func() {
 				if rec := recover(); rec != nil {
+					// Part of the response is already sent. Only the server can
+					// tell the client so, by closing the connection.
+					if rec == http.ErrAbortHandler {
+						panic(rec)
+					}
+
 					stack := debug.Stack()
 
 					log.Error().

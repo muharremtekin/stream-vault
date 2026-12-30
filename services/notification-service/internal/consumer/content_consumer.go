@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/streamvault/notification-service/internal/amqpconn"
 	"github.com/streamvault/notification-service/internal/dispatcher"
 	"github.com/streamvault/notification-service/internal/model"
 	"github.com/streamvault/notification-service/internal/telemetry"
@@ -27,17 +28,13 @@ type ContentConsumer struct {
 }
 
 // NewContentConsumer creates a new ContentConsumer.
-func NewContentConsumer(conn *amqp.Connection, queue string, prefetch int, d *dispatcher.Dispatcher, tmpl *template.Engine) (*ContentConsumer, error) {
-	base, err := newBaseConsumer(conn, queue, prefetch)
-	if err != nil {
-		return nil, err
-	}
-	return &ContentConsumer{base: base, dispatcher: d, tmpl: tmpl}, nil
+func NewContentConsumer(conn *amqpconn.Conn, queue string, prefetch int, d *dispatcher.Dispatcher, tmpl *template.Engine) *ContentConsumer {
+	return &ContentConsumer{base: newBaseConsumer(conn, queue, prefetch), dispatcher: d, tmpl: tmpl}
 }
 
 // Start begins consuming messages with reconnection logic.
 func (c *ContentConsumer) Start(ctx context.Context) {
-	for {
+	for c.base.reconnect(ctx) {
 		if err := c.consumeLoop(ctx); err != nil {
 			log.Error().Err(err).Msg("content consumer loop exited with error")
 		}
@@ -50,10 +47,6 @@ func (c *ContentConsumer) Start(ctx context.Context) {
 			log.Info().Msg("content consumer stopping (context cancelled)")
 			return
 		default:
-		}
-
-		if !c.base.reconnect(ctx) {
-			return
 		}
 	}
 }

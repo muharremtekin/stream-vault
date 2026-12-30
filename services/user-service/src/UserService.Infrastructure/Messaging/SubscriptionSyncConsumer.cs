@@ -16,6 +16,16 @@ namespace UserService.Infrastructure.Messaging;
 public class SubscriptionSyncConsumer : BackgroundService
 {
     private static readonly ActivitySource ActivitySource = new("UserService");
+
+    // Waits between the tries of one message; after the last try it goes to the dead-letter queue.
+    private static readonly TimeSpan[] RetryDelays =
+    [
+        TimeSpan.FromSeconds(1),
+        TimeSpan.FromSeconds(5),
+        TimeSpan.FromSeconds(15),
+        TimeSpan.FromSeconds(60)
+    ];
+
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<SubscriptionSyncConsumer> _logger;
     private readonly string _connectionString;
@@ -69,50 +79,7 @@ public class SubscriptionSyncConsumer : BackgroundService
 
         var consumer = new AsyncEventingBasicConsumer(channel);
 
-        consumer.ReceivedAsync += async (_, ea) =>
-        {
-            // Extract trace context from AMQP headers
-            ActivityContext parentContext = default;
-            if (ea.BasicProperties.Headers?.TryGetValue("traceparent", out var tp) == true)
-            {
-                var traceparent = tp is byte[] tpBytes
-                    ? Encoding.UTF8.GetString(tpBytes)
-                    : tp?.ToString();
-                if (traceparent is not null)
-                    ActivityContext.TryParse(traceparent, null, out parentContext);
-            }
-
-            using var activity = ActivitySource.StartActivity(
-                "subscription-sync.process",
-                ActivityKind.Consumer,
-                parentContext,
-                tags: new[] { new KeyValuePair<string, object?>("messaging.routing_key", ea.RoutingKey) });
-
-            try
-            {
-                var body = ea.Body.ToArray();
-                var json = Encoding.UTF8.GetString(body);
-                var routingKey = ea.RoutingKey;
-
-                _logger.LogDebug("Received subscription event with routing key {RoutingKey}: {Json}", routingKey, json);
-
-                await HandleMessageAsync(routingKey, json, stoppingToken);
-                await channel.BasicAckAsync(ea.DeliveryTag, multiple: false, cancellationToken: stoppingToken);
-            }
-            catch (JsonException ex)
-            {
-                // A redelivery cannot fix the body, so it goes to the dead-letter queue.
-                activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
-                _logger.LogError(ex, "Rejecting unreadable subscription sync message");
-                await channel.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: false, cancellationToken: stoppingToken);
-            }
-            catch (Exception ex)
-            {
-                activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
-                _logger.LogError(ex, "Error processing subscription sync message");
-                await channel.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: true, cancellationToken: stoppingToken);
-            }
-        };
+        consumer.ReceivedAsync += (_, ea) => ProcessDeliveryAsync(channel, ea, RetryDelays, stoppingToken);
 
         await channel.BasicConsumeAsync(
             queue: _queueName,
@@ -123,6 +90,78 @@ public class SubscriptionSyncConsumer : BackgroundService
         var tcs = new TaskCompletionSource();
         stoppingToken.Register(() => tcs.TrySetResult());
         await tcs.Task;
+    }
+
+    internal async Task ProcessDeliveryAsync(
+        IChannel channel, BasicDeliverEventArgs ea, TimeSpan[] retryDelays, CancellationToken stoppingToken)
+    {
+        // Extract trace context from AMQP headers
+        ActivityContext parentContext = default;
+        if (ea.BasicProperties.Headers?.TryGetValue("traceparent", out var tp) == true)
+        {
+            var traceparent = tp is byte[] tpBytes
+                ? Encoding.UTF8.GetString(tpBytes)
+                : tp?.ToString();
+            if (traceparent is not null)
+                ActivityContext.TryParse(traceparent, null, out parentContext);
+        }
+
+        using var activity = ActivitySource.StartActivity(
+            "subscription-sync.process",
+            ActivityKind.Consumer,
+            parentContext,
+            tags: new[] { new KeyValuePair<string, object?>("messaging.routing_key", ea.RoutingKey) });
+
+        try
+        {
+            var body = ea.Body.ToArray();
+            var json = Encoding.UTF8.GetString(body);
+            var routingKey = ea.RoutingKey;
+
+            _logger.LogDebug("Received subscription event with routing key {RoutingKey}: {Json}", routingKey, json);
+
+            await HandleWithRetryAsync(routingKey, json, retryDelays, stoppingToken);
+            await channel.BasicAckAsync(ea.DeliveryTag, multiple: false, cancellationToken: stoppingToken);
+        }
+        catch (JsonException ex)
+        {
+            // A redelivery cannot fix the body, so it goes to the dead-letter queue.
+            activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+            _logger.LogError(ex, "Rejecting unreadable subscription sync message");
+            await channel.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: false, cancellationToken: stoppingToken);
+        }
+        catch (Exception ex) when (stoppingToken.IsCancellationRequested)
+        {
+            // Without ack or nack the broker delivers the message again.
+            _logger.LogInformation(ex, "Shutdown interrupted a subscription sync message, it stays in the queue");
+        }
+        catch (Exception ex)
+        {
+            activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+            _logger.LogError(ex, "Error processing subscription sync message");
+            await channel.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: false, cancellationToken: stoppingToken);
+        }
+    }
+
+    private async Task HandleWithRetryAsync(
+        string routingKey, string json, TimeSpan[] retryDelays, CancellationToken cancellationToken)
+    {
+        foreach (var delay in retryDelays)
+        {
+            try
+            {
+                await HandleMessageAsync(routingKey, json, cancellationToken);
+                return;
+            }
+            catch (Exception ex) when (ex is not JsonException && !cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex,
+                    "Error processing {RoutingKey} message, next try in {Delay}", routingKey, delay);
+                await Task.Delay(delay, cancellationToken);
+            }
+        }
+
+        await HandleMessageAsync(routingKey, json, cancellationToken);
     }
 
     internal async Task HandleMessageAsync(string routingKey, string json, CancellationToken cancellationToken)

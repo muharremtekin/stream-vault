@@ -1,7 +1,6 @@
-use std::path::Path;
 use std::sync::Arc;
 
-use tracing::{info, warn};
+use tracing::info;
 
 use crate::domain::profile::EncodingProfile;
 use crate::error::Result;
@@ -147,14 +146,5 @@ impl Uploader {
         );
 
         Ok(())
-    }
-
-    /// Clean up the job's temp directory.
-    pub async fn cleanup(job_dir: &Path) {
-        if let Err(e) = tokio::fs::remove_dir_all(job_dir).await {
-            warn!(path = ?job_dir, error = %e, "failed to clean up temp directory");
-        } else {
-            info!(path = ?job_dir, "cleaned up temp directory");
-        }
     }
 }

@@ -12,21 +12,21 @@ import (
 	"syscall"
 	"time"
 
-	amqp "github.com/rabbitmq/amqp091-go"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/redis/go-redis/extra/redisotel/v9"
 	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
-	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"google.golang.org/grpc"
 
+	"github.com/streamvault/streaming-service/internal/amqpconn"
 	"github.com/streamvault/streaming-service/internal/config"
-	"github.com/streamvault/streaming-service/internal/metrics"
 	"github.com/streamvault/streaming-service/internal/discovery"
 	"github.com/streamvault/streaming-service/internal/handler"
 	"github.com/streamvault/streaming-service/internal/messaging"
+	"github.com/streamvault/streaming-service/internal/metrics"
 	"github.com/streamvault/streaming-service/internal/middleware"
 	"github.com/streamvault/streaming-service/internal/progress"
 	"github.com/streamvault/streaming-service/internal/storage"
@@ -95,18 +95,11 @@ func main() {
 	log.Info().Msg("connected to minio")
 
 	// Connect to RabbitMQ
-	rabbitConn, err := amqp.Dial(cfg.RabbitMQ.URL)
-	if err != nil {
-		log.Fatal().Err(err).Msg("rabbitmq connection failed")
-	}
+	rabbitConn := amqpconn.Open(cfg.RabbitMQ.URL)
 	defer rabbitConn.Close()
-	log.Info().Msg("connected to rabbitmq")
 
 	// Create publisher
-	publisher, err := messaging.NewPublisher(rabbitConn, cfg.RabbitMQ)
-	if err != nil {
-		log.Fatal().Err(err).Msg("failed to create rabbitmq publisher")
-	}
+	publisher := messaging.NewPublisher(rabbitConn, cfg.RabbitMQ)
 	defer publisher.Close()
 
 	// Create progress components
@@ -115,17 +108,12 @@ func main() {
 	progressSvc := progress.NewService(progressRepo, watchPub)
 
 	// Start RabbitMQ consumer
-	consumer, err := messaging.NewConsumer(rabbitConn, cfg.RabbitMQ, redisClient)
-	if err != nil {
-		log.Warn().Err(err).Msg("failed to create rabbitmq consumer, encoding results won't be consumed")
-	}
+	consumer := messaging.NewConsumer(rabbitConn, cfg.RabbitMQ, redisClient)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	if consumer != nil {
-		go consumer.Start(ctx)
-	}
+	go consumer.Start(ctx)
 
 	// Register with Consul
 	consulClient, err := discovery.NewConsulClient(cfg.Consul.Address)
@@ -142,24 +130,13 @@ func main() {
 
 	// Build HTTP handler
 	rabbitCheckFn := func() bool {
-		return rabbitConn != nil && !rabbitConn.IsClosed()
+		return !rabbitConn.IsClosed()
 	}
 
 	mux := buildHTTPRouter(cfg, minioStore, publisher, progressSvc, redisClient, rabbitCheckFn, &startupReady)
-	httpHandler := applyMiddleware(mux,
-		middleware.Recovery(),
-		middleware.CorrelationID(),
-		metrics.Middleware(),
-		middleware.Logging(),
-	)
 
 	// Start HTTP server
-	httpSrv := &http.Server{
-		Addr:         fmt.Sprintf(":%d", cfg.Server.HTTPPort),
-		Handler:      otelhttp.NewHandler(httpHandler, "streaming-service"),
-		ReadTimeout:  cfg.Server.ReadTimeout,
-		WriteTimeout: cfg.Server.WriteTimeout,
-	}
+	httpSrv := newHTTPServer(cfg.Server, mux)
 
 	httpErrCh := make(chan error, 1)
 	go func() {
@@ -211,9 +188,7 @@ func main() {
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer shutdownCancel()
 
-	if consumer != nil {
-		consumer.Stop()
-	}
+	consumer.Stop()
 
 	grpcDone := make(chan struct{})
 	go func() {
@@ -239,6 +214,22 @@ func main() {
 	}
 
 	log.Info().Msg("streaming service stopped")
+}
+
+func newHTTPServer(cfg config.ServerConfig, mux http.Handler) *http.Server {
+	httpHandler := applyMiddleware(mux,
+		middleware.Recovery(),
+		middleware.CorrelationID(),
+		metrics.Middleware(),
+		middleware.Logging(),
+	)
+
+	return &http.Server{
+		Addr:         fmt.Sprintf(":%d", cfg.HTTPPort),
+		Handler:      otelhttp.NewHandler(httpHandler, "streaming-service"),
+		ReadTimeout:  cfg.ReadTimeout,
+		WriteTimeout: cfg.WriteTimeout,
+	}
 }
 
 func buildHTTPRouter(cfg *config.Config, store storage.Storage, pub messaging.Publisher,

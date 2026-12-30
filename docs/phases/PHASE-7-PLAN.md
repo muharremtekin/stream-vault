@@ -541,6 +541,8 @@ jobs:
       - run: docker compose --env-file ci.env --profile elasticsearch --profile observability config --quiet
 ```
 
+**Not:** `services/encoding-service/Cargo.lock` güncel değil, `redis` paketi içinde yok. Depodan temiz çekince `cargo test --locked` başarısız olur; Docker derlemesi dosyayı imajın içinde güncellediği için bunu gizliyor. Bu iş eklenmeden önce dosyayı güncelle.
+
 **Test:** PR açınca tüm job'lar koşar.
 
 **Kabul:** Her adım yeşil. `.env.example`'da eksik bir zorunlu değişken (1.1, `${VAR:?}`) compose job'ını kırar.
@@ -1251,6 +1253,18 @@ Projenin kök namespace'i de `UserService` olduğu için üretilen sınıfa takm
 
 Sıra: 5.1-5.10 hata düzeltmeleri, sonra Consul (5.11) ve izleme temizliği (5.12), en son sürümler (5.13). Bağımlılığı olmayanlar herhangi bir sırada birleşebilir. gRPC'nin ilk gerçek kullanımı 4.11'dedir.
 
+**Durum (30 Aralık 2026):** 5.1 - 5.10'un kodu `fix/platform/resilience` dalında. Testler geçti: gateway ve dört Go servisi (`-race`), catalog 129, user 86, subscription 122, encoding 82 (Redis isteyenler dahil), web 103. Web lint 0 hata, `tsc` temiz. Mac'te Docker'da denendi. `test-e2e.sh` 40/40, `upload-test-video.sh` 20/20, `test-streaming.sh` 23/23, `test-search.sh` 32/32, `test-subscription.sh` 46/46.
+
+Çalışan sistemde denenenler:
+
+- [x] RabbitMQ 2 dakika kapalıyken film eklendi ve abone olundu. Açılınca hiçbir servise dokunmadan 27 saniyede her şey tamamlandı; outbox deneme sayıları 0 kaldı (5.1, 5.4).
+- [x] `job.new` binding'i silinince yükleme 500 dönüyor (5.2). 12 tüketici kuyruğuna gönderilen bozuk JSON bir kez DLQ'ya düşüyor (5.3).
+- [x] `docker compose down` ve `up -d` sonrası izleme ilerlemesi ve kuyrukta bekleyen job duruyor (5.5).
+- [x] 339 saniyelik yükleme 202, sınırı aşan dosya 413 (sınır geçici olarak 20 MB yapıldı). 29 iptalden sonraki istek 200 (5.6, 5.7).
+- [x] Bozuk video tek bildirim veriyor, geçici klasör boş kalıyor. Üç job çalışırken en çok 2 ffmpeg var; servis durunca üçü de kuyruğa dönüyor ve açılınca bitiyor (5.9, 5.10).
+
+Denenmeyenler: 10 GB'a yakın gerçek bir yükleme, RabbitMQ'nun bellek alarmı (yalnız ayrı bir container'da denendi), tarayıcıda WebSocket bildirimi (5.8 yalnız birim testiyle), 4 saatlik ffmpeg sınırı (kısa süreyle birim testinde).
+
 ### 5.1 RabbitMQ bağlantısı kopunca yeniden bağlan
 
 **Boyut:** M · **Dal:** `fix/messaging/amqp-reconnect` · **Bağımlılık:** yok
@@ -1258,7 +1272,7 @@ Sıra: 5.1-5.10 hata düzeltmeleri, sonra Consul (5.11) ve izleme temizliği (5.
 **Sorun:** Go servisleri yalnızca kanalı yeniliyor, ölü `*amqp.Connection` üzerinden (`services/notification-service/internal/consumer/consumer.go:68`, `services/streaming-service/internal/messaging/publisher.go:83`). Rust publisher da aynı durumda (`services/encoding-service/src/messaging/publisher.rs:129`).
 
 **Yapılacaklar**
-- [ ] Dört Go servisine (Kural 2.1, her birine kopya) `internal/amqpconn/conn.go` (yeni) ekle. `Channel()` imzası aynı kaldığı için reconnect döngüleri değişmeden çalışır.
+- [x] Dört Go servisine (Kural 2.1, her birine kopya) `internal/amqpconn/conn.go` (yeni) ekle. `Channel()` imzası aynı kaldığı için reconnect döngüleri değişmeden çalışır.
 
 ```go
 // Conn: url string; conn atomic.Pointer[amqp.Connection]. Çağıran: go c.Run(ctx)
@@ -1282,16 +1296,23 @@ func (c *Conn) Channel() (*amqp.Channel, error) {
 	return c.conn.Load().Channel()
 }
 ```
-- [ ] Constructor'lar `*amqpconn.Conn` alsın ve kanal açmasın. `Start` (streaming'de `publish` de), kanal `nil` ise önce `reconnect`/`recreateChannel` çağırsın; yoksa nil pointer panic olur. Yerler:
+- [x] Constructor'lar `*amqpconn.Conn` alsın ve kanal açmasın. `Start` (streaming'de `publish` de), kanal `nil` ise önce `reconnect`/`recreateChannel` çağırsın; yoksa nil pointer panic olur. Yerler:
   - `services/notification-service/internal/consumer/consumer.go:21` ve `services/recommendation-service/internal/consumer/consumer.go:21`, ayrıca onları saran constructor'lar
   - `services/search-service/internal/consumer/catalog_consumer.go:36`, `services/search-service/internal/consumer/watch_consumer.go:38`
   - `services/streaming-service/internal/messaging/consumer.go:56`, `services/streaming-service/internal/messaging/publisher.go:61`
-- [ ] `cmd/*/main.go` içinde `amqp.Dial` yerine `amqpconn` (streaming `:96`, search `:99`, recommendation `:123`, notification `:104`). `rabbitCheckFn` durumu buradan okusun (`:142`, `:163`, `:179`, `:171`). `if rabbitConn != nil` blokları kalkar.
-- [ ] `services/encoding-service/src/messaging/publisher.rs`: bağlantı ve kanalı tek `Mutex` içine al. `ensure_connected()` kopan bağlantıyı yeniden kursun; publish öncesi ve arka planda birkaç saniyede bir çağrılsın (yoksa readiness bir sonraki job'a kadar unhealthy kalır). `services/encoding-service/src/main.rs:189-191` `connection()` yerine `is_connected()` kullansın. Consumer zaten yeniden bağlanıyor.
+- [x] `cmd/*/main.go` içinde `amqp.Dial` yerine `amqpconn` (streaming `:96`, search `:99`, recommendation `:123`, notification `:104`). `rabbitCheckFn` durumu buradan okusun (`:142`, `:163`, `:179`, `:171`). `if rabbitConn != nil` blokları kalkar.
+- [x] `services/encoding-service/src/messaging/publisher.rs`: bağlantı ve kanalı tek `Mutex` içine al. `ensure_connected()` kopan bağlantıyı yeniden kursun; publish öncesi ve arka planda birkaç saniyede bir çağrılsın (yoksa readiness bir sonraki job'a kadar unhealthy kalır). `services/encoding-service/src/main.rs:189-191` `connection()` yerine `is_connected()` kullansın. Consumer zaten yeniden bağlanıyor.
 
 **Test:** her serviste `internal/amqpconn/conn_test.go` (yeni), `Channel_BeforeDial_ReturnsErrClosed`. Elle: `docker compose restart rabbitmq`, sonra video yükle.
 
 **Kabul:** Broker yeniden başladıktan sonra hiçbir servisi elle başlatmadan yükleme, encode ve bildirim çalışır.
+
+**Yapılırken değişenler**
+- `Run(ctx)` yerine `amqpconn.Open(url)` ve `Close()`. Bağlantı sinyal gelince değil, kapanışın sonunda kapanır; yoksa kapanırken biten bir yükleme job'unu gönderemez.
+- Servisler artık RabbitMQ olmadan da açılır ve bağlanana kadar "hazır değil" der. Önce streaming ve search çıkıyordu, diğer ikisi tüketicisiz çalışıyordu.
+- `docker-compose.yml`: RabbitMQ'ya sabit `hostname: rabbitmq`. RabbitMQ verisini host adına göre klasörlüyor; rastgele adla her yeni container boş kuyruklarla açılıyor ve `docker compose down` bekleyen job'ları kaybettiriyordu.
+- Tüketicilerin yeniden bağlanma beklemesi en fazla 5 sn (önce 30). İki bekleme aynı anda ilerliyordu: 65 sn'lik kesintide bağlantı geldikten 30 sn sonra başlıyorlardı.
+- Rust'ta ortak kanal yok, her publish kendi kanalını açar. Ortak kanalda lapin, dönen bir mesajı başka bir job'un onayında gösterebilir.
 
 ### 5.2 Publisher confirms
 
@@ -1300,14 +1321,21 @@ func (c *Conn) Channel() (*amqp.Channel, error) {
 **Sorun:** Broker onayı beklenmiyor (`services/streaming-service/internal/messaging/publisher.go:120`, üç .NET `RabbitMqPublisher.cs`). Rust `confirm.await` yapıyor ama `confirm_select` çağrılmadığı için onay gelmiyor.
 
 **Yapılacaklar**
-- [ ] `services/streaming-service/internal/messaging/publisher.go`: her yeni kanalda `Confirm(false)` ve `NotifyReturn` (buffer 1). `PublishWithDeferredConfirmWithContext(..., mandatory=true, ...)`, süre sınırlı context ile `WaitContext`. Nack ya da dönen mesaj hata sayılır.
-- [ ] `services/encoding-service/src/messaging/publisher.rs`: `new` ve `recreate_channel` içinde `confirm_select`; `mandatory: true`; `Confirmation::Nack(_)` ve `Ack(Some(_))` hata olsun.
-- [ ] .NET `RabbitMqPublisher.cs`: kanalı `CreateChannelOptions(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true)` ile aç (`services/catalog-service/src/CatalogService.Infrastructure/Messaging/RabbitMqPublisher.cs:96`, `services/subscription-service/src/SubscriptionService.Infrastructure/Services/RabbitMqPublisher.cs:104`, `services/user-service/src/UserService.Infrastructure/Messaging/RabbitMqPublisher.cs:81`). Nack'te `PublishAsync` exception atar.
-- [ ] `mandatory: true`: catalog (`:67`) ve user (`:52`). Subscription (`:62`) `false` kalır: `subscription.renewed` ve `subscription.payment.processed` bilerek tüketicisiz (4.7), `true` olursa outbox bunları dead-letter yapar.
+- [x] `services/streaming-service/internal/messaging/publisher.go`: her yeni kanalda `Confirm(false)` ve `NotifyReturn` (buffer 1). `PublishWithDeferredConfirmWithContext(..., mandatory=true, ...)`, süre sınırlı context ile `WaitContext`. Nack ya da dönen mesaj hata sayılır.
+- [x] `services/encoding-service/src/messaging/publisher.rs`: `new` ve `recreate_channel` içinde `confirm_select`; `mandatory: true`; `Confirmation::Nack(_)` ve `Ack(Some(_))` hata olsun.
+- [x] .NET `RabbitMqPublisher.cs`: kanalı `CreateChannelOptions(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true)` ile aç (`services/catalog-service/src/CatalogService.Infrastructure/Messaging/RabbitMqPublisher.cs:96`, `services/subscription-service/src/SubscriptionService.Infrastructure/Services/RabbitMqPublisher.cs:104`, `services/user-service/src/UserService.Infrastructure/Messaging/RabbitMqPublisher.cs:81`). Nack'te `PublishAsync` exception atar.
+- [x] `mandatory: true`: catalog (`:67`) ve user (`:52`). Subscription (`:62`) `false` kalır: `subscription.renewed` ve `subscription.payment.processed` bilerek tüketicisiz (4.7), `true` olursa outbox bunları dead-letter yapar.
 
 **Test:** `PublishEncodingJob_WhenNacked_ReturnsError` (kanal için küçük bir interface ve sahtesi gerekir).
 
 **Kabul:** `job.new` binding'i silinince upload 202 yerine hata döner.
+
+**Yapılırken değişenler**
+- Onay bekleme süresi sınırlı: streaming, catalog ve subscription 5 sn, user 3 sn (puan verme isteği bekliyor, gateway 5 sn'de kesiyor), Rust 10 sn.
+- `NotifyReturn` buffer'ı 1 değil 16; dolu buffer bütün bağlantıyı durdurur.
+- .NET: onay süresi dolunca bir sonraki deneme önce exchange'i bildirir. Yoksa bellek alarmındaki broker'a her turda bir kopya daha gidiyordu (60 sn'de 7 kopya, şimdi 2).
+- `watch.completed` gönderilemezse Redis'teki tekrar anahtarı silinir, sonraki ilerleme kaydı yeniden dener. Önce izleme 24 saat boyunca kayboluyordu.
+- Kalan sınır: onayı geciken mesaj yine de ulaşabilir, yani bir olay iki kez gelebilir. Tüketicilerde `eventId` kontrolü yok.
 
 ### 5.3 Bozuk mesaj DLQ'ya, geçici hata sınırlı retry
 
@@ -1316,17 +1344,21 @@ func (c *Conn) Channel() (*amqp.Channel, error) {
 **Sorun:** Her hata `requeue: true` ile sıcak döngüye giriyor (`services/catalog-service/src/CatalogService.Infrastructure/Messaging/EncodingResultConsumer.cs:99`, `services/user-service/src/UserService.Infrastructure/Messaging/SubscriptionSyncConsumer.cs:106`).
 
 **Yapılacaklar**
-- [ ] `EncodingResultConsumer.cs` ve `SubscriptionSyncConsumer.cs`: `JsonException` hemen `requeue: false` (catalog'daki `null` kontrolü `:86-90` zaten böyle). Diğer hatalar 1s, 5s, 15s, 60s aralıkla tekrar denensin, sonra `requeue: false`. Shutdown iptalinde ack/nack yapma.
-- [ ] Go: her servise küçük bir `retry.go` (yeni) ekle; `Nack(false, true)` yerine işlemi bununla sar, tükenince `Nack(false, false)`. `ctx` iptalinde ack/nack yapmadan çık. Yerler:
+- [x] `EncodingResultConsumer.cs` ve `SubscriptionSyncConsumer.cs`: `JsonException` hemen `requeue: false` (catalog'daki `null` kontrolü `:86-90` zaten böyle). Diğer hatalar 1s, 5s, 15s, 60s aralıkla tekrar denensin, sonra `requeue: false`. Shutdown iptalinde ack/nack yapma.
+- [x] Go: her servise küçük bir `retry.go` (yeni) ekle; `Nack(false, true)` yerine işlemi bununla sar, tükenince `Nack(false, false)`. `ctx` iptalinde ack/nack yapmadan çık. Yerler:
   - `services/search-service/internal/consumer/catalog_consumer.go:173,193`, `services/search-service/internal/consumer/watch_consumer.go:162`
   - `services/streaming-service/internal/messaging/consumer.go:219`
   - `services/recommendation-service/internal/consumer/catalog_consumer.go:130`, `services/recommendation-service/internal/consumer/rating_consumer.go:135`, `services/recommendation-service/internal/consumer/watch_consumer.go:142`
   - `services/notification-service/internal/consumer/encoding_consumer.go:150,179`, `services/notification-service/internal/consumer/subscription_consumer.go:143,169,195`
-- [ ] Topology değişmez. README'ye not: DLQ'lar `streamvault.dead-letters` ve `encoding.dead-letters`; eski bozuk mesajlar yönetim arayüzünden purge edilebilir.
+- [x] Topology değişmez. README'ye not: DLQ'lar `streamvault.dead-letters` ve `encoding.dead-letters`; eski bozuk mesajlar yönetim arayüzünden purge edilebilir.
 
 **Test:** `HandleMessage_WithInvalidJson_DeadLetters`, `Retry_WhenAlwaysFailing_StopsAfterLimit` (bekleme süresi parametre olsun, Kural 9.2).
 
 **Kabul:** Elle gönderilen bozuk JSON bir kez loglanır ve DLQ'da görünür.
+
+**Yapılırken değişenler**
+- notification-service: `Dispatch` ikiye ayrıldı. E-posta bir kez gönderilir, yalnız kayıt (`Save`) tekrar denenir. Önce kayıt hatası e-postayı da tekrarlatırdı. Servis tam o sırada kapanırsa e-posta yine iki kez gidebilir.
+- Bildirim kimliği kayıttan önce verilir. Önce WebSocket mesajlarında kimlik hep sıfırdı.
 
 ### 5.4 Outbox backoff (catalog, subscription)
 
@@ -1335,14 +1367,19 @@ func (c *Conn) Channel() (*amqp.Channel, error) {
 **Sorun:** Catalog 3 denemeden sonra satırı sonsuza kadar bırakıyor (`services/catalog-service/src/CatalogService.Infrastructure/Messaging/OutboxProcessor.cs:15`, `services/catalog-service/src/CatalogService.Infrastructure/Persistence/Repositories/OutboxRepository.cs:25`). Subscription yaklaşık 15 saniyelik kesintide dead-letter yapıyor (`services/subscription-service/src/SubscriptionService.Infrastructure/Persistence/Repositories/OutboxRepository.cs:62`, `services/subscription-service/src/SubscriptionService.Api/appsettings.json:28`).
 
 **Yapılacaklar**
-- [ ] `services/catalog-service/src/CatalogService.Domain/Entities/OutboxMessage.cs`: `NextAttemptAt`, `DeadLetteredAt` ekle. Catalog `OutboxRepository.cs:23-25` filtresi `RetryCount < 3` yerine bu iki alana baksın.
-- [ ] `OutboxProcessor.cs:83-113`: üstel bekleme (tavan 5 dk). Bağlantı hatası (`BrokerUnreachableException`, `AlreadyClosedException`) deneme sayılmasın, tur bitsin; diğer hatalarda 10 denemeden sonra `DeadLetteredAt` yaz ve logla.
-- [ ] Subscription `services/subscription-service/src/SubscriptionService.Api/BackgroundServices/OutboxProcessorService.cs:147`: bağlantı hatasında retry artırma. `MaxRetryCount` 10 olsun.
-- [ ] Yerel veri: catalog'da takılı satırlar yeni filtreyle tekrar yayınlanır. Deploy'dan önce sil: `db.outbox_messages.deleteMany({processedAt: null, retryCount: {$gte: 3}})` (alan adlarını `mongosh`'ta kontrol et).
+- [x] `services/catalog-service/src/CatalogService.Domain/Entities/OutboxMessage.cs`: `NextAttemptAt`, `DeadLetteredAt` ekle. Catalog `OutboxRepository.cs:23-25` filtresi `RetryCount < 3` yerine bu iki alana baksın.
+- [x] `OutboxProcessor.cs:83-113`: üstel bekleme (tavan 5 dk). Bağlantı hatası (`BrokerUnreachableException`, `AlreadyClosedException`) deneme sayılmasın, tur bitsin; diğer hatalarda 10 denemeden sonra `DeadLetteredAt` yaz ve logla.
+- [x] Subscription `services/subscription-service/src/SubscriptionService.Api/BackgroundServices/OutboxProcessorService.cs:147`: bağlantı hatasında retry artırma. `MaxRetryCount` 10 olsun.
+- [x] Yerel veri: catalog'da takılı satırlar yeni filtreyle tekrar yayınlanır. Deploy'dan önce sil: `db.outbox_messages.deleteMany({processedAt: null, retryCount: {$gte: 3}})` (alan adlarını `mongosh`'ta kontrol et).
 
 **Test:** `ProcessOutbox_WhenBrokerDown_DoesNotConsumeRetries` (iki serviste).
 
 **Kabul:** RabbitMQ 2 dakika kapalı kalıp açılınca bekleyen event'ler gider.
+
+**Yapılırken değişenler**
+- Bağlantı hatalarına `TimeoutException` da eklendi: yanıt vermeyen broker mesajın hatası değil.
+- 5 dk tavanı catalog'da. Subscription'ın 60 sn tavanı ve `next_attempt_at` alanı zaten vardı, migration gerekmedi.
+- Yerelde takılı satır yoktu, `deleteMany` adımı çalıştırılmadı.
 
 ### 5.5 Redis: kalıcı volume ve `noeviction`
 
@@ -1351,13 +1388,15 @@ func (c *Conn) Channel() (*amqp.Channel, error) {
 **Sorun:** `/data` için named volume yok (`docker-compose.yml:53-54`) ve `allkeys-lru` izleme ilerlemesini silebilir (`infrastructure/redis/redis.conf:10`).
 
 **Yapılacaklar**
-- [ ] `docker-compose.yml:53-54`'e `redis_data:/data`, `volumes:` (`:696`) altına `redis_data:` ekle. `infrastructure/redis/redis.conf`: `dir /data`, `appendonly yes`, `maxmemory-policy noeviction`.
-- [ ] Neden `noeviction`: progress key'lerinin TTL'i var, `volatile-lru` onları korumaz. İkinci Redis bu ölçekte gereksiz. Dolarsa yazmalar açıkça hata verir; rate limiter zaten fail-open.
-- [ ] Mevcut yerel veri (anonim volume) taşınmaz, ilerleme bir kez sıfırlanır. 4.4'teki `scripts/backfill-video-status.sh` Redis'teki `stream-info:*` kayıtlarını okuyor; bu görevden **önce** çalıştır.
+- [x] `docker-compose.yml:53-54`'e `redis_data:/data`, `volumes:` (`:696`) altına `redis_data:` ekle. `infrastructure/redis/redis.conf`: `dir /data`, `appendonly yes`, `maxmemory-policy noeviction`.
+- [x] Neden `noeviction`: progress key'lerinin TTL'i var, `volatile-lru` onları korumaz. İkinci Redis bu ölçekte gereksiz. Dolarsa yazmalar açıkça hata verir; rate limiter zaten fail-open.
+- [x] Mevcut yerel veri (anonim volume) taşınmaz, ilerleme bir kez sıfırlanır. 4.4'teki `scripts/backfill-video-status.sh` Redis'teki `stream-info:*` kayıtlarını okuyor; bu görevden **önce** çalıştır.
 
 **Test:** Progress kaydet, `docker compose down && docker compose up -d`, tekrar oku.
 
 **Kabul:** İlerleme korunur.
+
+**Yapılırken değişen:** Bu Mac'te veri taşındı, ilerleme sıfırlanmadı. Yeni Redis bir kez eski verinin kopyasını tutan geçici bir Redis'in replikası yapıldı. Eski anonim volume duruyor.
 
 ### 5.6 Upload süre ve boyut limitleri
 
@@ -1366,16 +1405,21 @@ func (c *Conn) Channel() (*amqp.Channel, error) {
 **Sorun:** 30s okuma limiti (`services/streaming-service/config.yaml:4`, `services/streaming-service/cmd/streaming/main.go:158`), gateway'de 60s context (`gateway/config.yaml:66`, `gateway/internal/proxy/router.go:236`) ve 300s server limiti (`gateway/config.yaml:3-4`) büyük upload'ı keser. `max_file_size` hiç uygulanmıyor.
 
 **Yapılacaklar**
-- [ ] `gateway/config.yaml` ve `services/streaming-service/config.yaml`'a `upload.timeout: 30m`, iki servisin `internal/config/config.go` dosyasına alanı ve pozitiflik kontrolünü ekle (K2). `services/streaming-service/internal/handler/upload.go:121`'deki sabit 30 dakika bunu kullansın. Testlerdeki `UploadConfig` değerlerine `Timeout` ver.
-- [ ] `upload.go` `ServeHTTP` başında `http.NewResponseController(w)` ile `SetReadDeadline` ve `SetWriteDeadline`; hata dönerse logla.
-- [ ] `services/streaming-service/internal/middleware/logging.go:11` `responseRecorder`'a `Unwrap()` ekle. Yoksa deadline ayarı `not supported` döner.
-- [ ] `r.Body = http.MaxBytesReader(w, r.Body, max+1<<20)`; `*http.MaxBytesError` için 413. `content_id` okumasını (`upload.go:67`) da sınırla (Kural 8.4).
-- [ ] `gateway/internal/proxy/router.go`: `/api/stream/upload` için ayrı `Route` (`Streaming: true`, `Upload: true`). Context timeout ve breaker uygulanmasın, bulkhead kalsın, aynı deadline'lar ayarlansın. `gateway/internal/proxy/router_test.go:9` (14 → 15 route) ve `:35` (streaming route 2 → 3) güncellenir.
-- [ ] `web/src/lib/api/streaming.ts:73`: `timeout` 5 dk yerine 30 dk.
+- [x] `gateway/config.yaml` ve `services/streaming-service/config.yaml`'a `upload.timeout: 30m`, iki servisin `internal/config/config.go` dosyasına alanı ve pozitiflik kontrolünü ekle (K2). `services/streaming-service/internal/handler/upload.go:121`'deki sabit 30 dakika bunu kullansın. Testlerdeki `UploadConfig` değerlerine `Timeout` ver.
+- [x] `upload.go` `ServeHTTP` başında `http.NewResponseController(w)` ile `SetReadDeadline` ve `SetWriteDeadline`; hata dönerse logla.
+- [x] `services/streaming-service/internal/middleware/logging.go:11` `responseRecorder`'a `Unwrap()` ekle. Yoksa deadline ayarı `not supported` döner.
+- [x] `r.Body = http.MaxBytesReader(w, r.Body, max+1<<20)`; `*http.MaxBytesError` için 413. `content_id` okumasını (`upload.go:67`) da sınırla (Kural 8.4).
+- [x] `gateway/internal/proxy/router.go`: `/api/stream/upload` için ayrı `Route` (`Streaming: true`, `Upload: true`). Context timeout ve breaker uygulanmasın, bulkhead kalsın, aynı deadline'lar ayarlansın. `gateway/internal/proxy/router_test.go:9` (14 → 15 route) ve `:35` (streaming route 2 → 3) güncellenir.
+- [x] `web/src/lib/api/streaming.ts:73`: `timeout` 5 dk yerine 30 dk.
 
 **Test:** `Upload_WhenBodyExceedsLimit_Returns413`, `Upload_WithSlowBody_Succeeds` (kısa server timeout ile); elle `curl --limit-rate` ile 2 dakikadan uzun upload.
 
 **Kabul:** 5 dakikadan uzun süren upload 202 döner; limit üstü 413 döner.
+
+**Yapılırken değişenler**
+- Upload yolunda context süresi var, ama `upload.timeout` kadar. Hiç olmasaydı yanıt vermeyen bir servis bulkhead'deki yeri sonsuza kadar tutardı.
+- `gateway/cmd/gateway/main.go`: otelhttp'ye isteğin kopyası verilir. Yoksa gateway 413'ten sonra bağlantıyı açık tutuyor ve dosyanın kalanını yeni istek sanıyordu.
+- Geçici dosyanın adı açılır açılmaz silinir, böylece servis yükleme sırasında ölürse diskte artık kalmaz.
 
 ### 5.7 Circuit breaker: client iptali ve resolve hatası
 
@@ -1384,13 +1428,17 @@ func (c *Conn) Channel() (*amqp.Channel, error) {
 **Sorun:** İptal edilen istek 502/hata sayılıyor (`gateway/internal/proxy/router.go:241-259`). Ayrıca resolve hata verirse hiçbir şey yazılmıyor, client boş 200 alıyor (`router.go:242-245`, `:274`).
 
 **Yapılacaklar**
-- [ ] `router.go`: `proxy.ServeHTTP` sonrası, status'a bakmadan önce `errors.Is(req.Context().Err(), context.Canceled)` ise `errClientAborted` döndür. `http.ErrAbortHandler` panic'ini `fn` içinde yakala: client iptaliyse `errClientAborted`, değilse normal hata; `Execute` sonrası panic'i yeniden fırlat.
-- [ ] `gateway/internal/resilience/resilience.go:50`: `Settings.IsSuccessful` bu hatayı başarılı saysın.
-- [ ] Resolve ya da proxy kurma hatasında 502 yaz (Kural 5.4).
+- [x] `router.go`: `proxy.ServeHTTP` sonrası, status'a bakmadan önce `errors.Is(req.Context().Err(), context.Canceled)` ise `errClientAborted` döndür. `http.ErrAbortHandler` panic'ini `fn` içinde yakala: client iptaliyse `errClientAborted`, değilse normal hata; `Execute` sonrası panic'i yeniden fırlat.
+- [x] `gateway/internal/resilience/resilience.go:50`: `Settings.IsSuccessful` bu hatayı başarılı saysın.
+- [x] Resolve ya da proxy kurma hatasında 502 yaz (Kural 5.4).
 
 **Test:** `ResilientHandler_WhenClientCancels_KeepsBreakerClosed`, `ResilientHandler_WhenResolveFails_Returns502`.
 
 **Kabul:** Art arda 10 iptal sonrası sonraki istek 200 döner.
+
+**Yapılırken değişenler**
+- `IsSuccessful` yerine gobreaker'ın `IsExcluded`'ı. Başarı sayılsaydı iptaller hata sayacını sıfırlar ve yarı açık devreyi kapatabilirdi.
+- `middleware/recovery.go`: `http.ErrAbortHandler`'ı yutmaz. Yoksa yarım kalan yanıt istemciye tamammış gibi görünürdü.
 
 ### 5.8 WebSocket hub race
 
@@ -1399,8 +1447,8 @@ func (c *Conn) Channel() (*amqp.Channel, error) {
 **Sorun:** `SendToUser` map'i kilitsiz geziyor ve kapanmış kanala yazabilir (`services/notification-service/internal/websocket/hub.go:100-119`).
 
 **Yapılacaklar**
-- [ ] `hub.go:93`: döngü boyunca `mu.Lock` tut (gönderimler zaten non-blocking). Silme, `close` ve gauge `Dec` tek bir `removeLocked(client)` içinde olsun; `:71-82` de onu kullansın.
-- [ ] `hub.go:184-185`: `WriteControl` kullan. `Close()` (`:164`), `Run` bitince kapanan bir `stopped` kanalını beklesin.
+- [x] `hub.go:93`: döngü boyunca `mu.Lock` tut (gönderimler zaten non-blocking). Silme, `close` ve gauge `Dec` tek bir `removeLocked(client)` içinde olsun; `:71-82` de onu kullansın.
+- [x] `hub.go:184-185`: `WriteControl` kullan. `Close()` (`:164`), `Run` bitince kapanan bir `stopped` kanalını beklesin.
 
 **Test:** `SendToUser_WhileUnregistering_DoesNotPanic`, `go test -race ./internal/websocket/`.
 
@@ -1413,14 +1461,19 @@ func (c *Conn) Channel() (*amqp.Channel, error) {
 **Sorun:** Her deneme `job.failed` yayınlıyor (`services/encoding-service/src/pipeline/orchestrator.rs:193-211`). Publish hatası tüm encode'u tekrarlatıyor ve `job_dir`'i bırakıyor (`:173-174`).
 
 **Yapılacaklar**
-- [ ] `services/encoding-service/src/messaging/consumer.rs:20-22` `JobProcessor` trait'ine boş default'lu `on_failed` ekle; `consumer.rs:414-431` retry'lar bitince bir kez çağırsın. `orchestrator.rs:193-211` failure publish'i oraya taşınır.
-- [ ] `EncodingError::Validation` kalıcıdır: `consumer.rs:221-235` retry yapmasın.
-- [ ] Completed publish (`orchestrator.rs:173`) kendi içinde birkaç kez denensin. Yine olmazsa ayrı bir `EncodingError::Publish` dönsün: pipeline tekrar koşmaz, `on_failed` çağrılmaz, job DLQ'ya gider.
-- [ ] `job_dir` temizliği her çıkışta çalışan drop guard olsun. `services/encoding-service/src/main.rs:180` sonrasında `temp_dir` artıkları silinsin.
+- [x] `services/encoding-service/src/messaging/consumer.rs:20-22` `JobProcessor` trait'ine boş default'lu `on_failed` ekle; `consumer.rs:414-431` retry'lar bitince bir kez çağırsın. `orchestrator.rs:193-211` failure publish'i oraya taşınır.
+- [x] `EncodingError::Validation` kalıcıdır: `consumer.rs:221-235` retry yapmasın.
+- [x] Completed publish (`orchestrator.rs:173`) kendi içinde birkaç kez denensin. Yine olmazsa ayrı bir `EncodingError::Publish` dönsün: pipeline tekrar koşmaz, `on_failed` çağrılmaz, job DLQ'ya gider.
+- [x] `job_dir` temizliği her çıkışta çalışan drop guard olsun. `services/encoding-service/src/main.rs:180` sonrasında `temp_dir` artıkları silinsin.
 
 **Test:** `run_publishes_failed_once_after_retries`, `run_does_not_retry_validation_error`; `orchestrator.rs:356` `process_with_failing_download_publishes_failure` testi `on_failed`'e göre değişir. `cargo test`.
 
 **Kabul:** Bozuk dosya için tek `job.failed` ve tek bildirim oluşur.
+
+**Yapılırken değişenler**
+- ffprobe'un okuyamadığı dosya artık `Validation` hatası. Önce `FFprobe` hatasıydı ve dört kez denenirdi. ffprobe bir sinyalle ölürse (örneğin bellek bitince) hata dosyadan sayılmaz ve yine denenir.
+- Publish denemeleri publisher'ın içinde, `job.failed` da aynı denemeleri kullanır (`max_retries`, `retry_delay_secs`).
+- Redis'teki "failed" durumu da son denemeden sonra yazılır.
 
 ### 5.10 Encoding: ffmpeg limiti, süreler, kapanış
 
@@ -1429,15 +1482,21 @@ func (c *Conn) Channel() (*amqp.Channel, error) {
 **Sorun:** ffmpeg limiti job başına (`services/encoding-service/src/pipeline/transcoder.rs:19,58`), ack timeout 30 dk (`infrastructure/rabbitmq/rabbitmq.conf:19`), Compose 10s sonra SIGKILL atıyor (`docker-compose.yml:352`).
 
 **Yapılacaklar**
-- [ ] `transcoder.rs`: semaphore `Transcoder` alanı olsun. `services/encoding-service/config.toml` `[encoding]`: `max_concurrent_ffmpeg = 2`, `ffmpeg_timeout_secs = 3600`. `EncodingConfig` (`services/encoding-service/src/config.rs:58-63`, doğrulama `:128`), `Transcoder::new` (`services/encoding-service/src/pipeline/orchestrator.rs:48`) ve test config'i (`orchestrator.rs:289`) güncellenir. 1.4 henüz birleşmediyse `set_default` da ekle.
-- [ ] Hata mesajında stderr'in başını değil sonunu tut (`transcoder.rs:298`).
+- [x] `transcoder.rs`: semaphore `Transcoder` alanı olsun. `services/encoding-service/config.toml` `[encoding]`: `max_concurrent_ffmpeg = 2`, `ffmpeg_timeout_secs = 3600`. `EncodingConfig` (`services/encoding-service/src/config.rs:58-63`, doğrulama `:128`), `Transcoder::new` (`services/encoding-service/src/pipeline/orchestrator.rs:48`) ve test config'i (`orchestrator.rs:289`) güncellenir. 1.4 henüz birleşmediyse `set_default` da ekle.
+- [x] Hata mesajında stderr'in başını değil sonunu tut (`transcoder.rs:298`).
 - [x] `infrastructure/rabbitmq/definitions.json:474` `policies`: `encoding.jobs` için `"consumer-timeout"`. Queue argümanı değişmediği için queue silmek gerekmez. 2.11 ile yapıldı; süre 4 değil 24 saat (`86400000`), çünkü 10 mesaj 2 yer için sırada bekliyor.
-- [ ] `transcoder.rs:64-129`: `tokio::spawn` yerine `JoinSet` (future düşünce ffmpeg de ölsün); sonuçları kalite sırasına göre diz. `services/encoding-service/src/messaging/consumer.rs:414`: shutdown gelince job future'ını bırak, `requeue: true` nack yap.
-- [ ] `docker-compose.yml` encoding servisine `stop_grace_period: 90s`.
+- [x] `transcoder.rs:64-129`: `tokio::spawn` yerine `JoinSet` (future düşünce ffmpeg de ölsün); sonuçları kalite sırasına göre diz. `services/encoding-service/src/messaging/consumer.rs:414`: shutdown gelince job future'ını bırak, `requeue: true` nack yap.
+- [x] `docker-compose.yml` encoding servisine `stop_grace_period: 90s`.
 
 **Test:** `transcode_all_respects_global_ffmpeg_limit`. Elle: encode sırasında `docker compose stop encoding-service`.
 
 **Kabul:** İki job aynı anda en fazla 2 ffmpeg çalıştırır; stop sonrası job yeniden kuyruğa döner.
+
+**Yapılırken değişenler**
+- `ffmpeg_timeout_secs` 3600 değil 14400: iki saatlik bir film 3 CPU ile bir saate sığmayabilir ve her denemede başarısız olurdu. Süreyi aşan transcode tekrar denenmez (`EncodingError::TranscodeTimeout`); yoksa takılan bir dosya yeri 16 saat tutardı.
+- `JoinSet` yerine `try_join_all`: sonuçlar kalite sırasında kalır, ilk gerçek hata döner.
+- Küçük resim (thumbnail) ffmpeg'i sınıra dahil değil, birkaç saniye sürüyor.
+- Bağlantı kopunca da çalışan job'lar bırakılır: broker mesajı zaten kuyruğa geri koymuştur.
 
 ### 5.11 Gateway adresleri gerçekten Consul'dan çözsün
 
@@ -1466,6 +1525,7 @@ func (c *Conn) Channel() (*amqp.Channel, error) {
 - [ ] Hata oranı sorgularını `http_requests_total{status=~"5.."}` üzerinden yaz: `observability/grafana/provisioning/dashboards/gateway-dashboard.json:104`, `observability/grafana/provisioning/dashboards/services-overview.json:79,235,343`, `observability/grafana/provisioning/alerting/rules.yml:19`.
 - [ ] İki boş paneli (`observability/grafana/provisioning/dashboards/streaming-dashboard.json:141`, `observability/grafana/provisioning/dashboards/business-dashboard.json:143`) ve metrik tanımlarını (encoding `metrics.rs:48`, search `metrics.go:96,116`) sil.
 - [ ] `rules.yml:14-59,80,125`: sorgular `instant: true`, oran `$A / $B * 100`, ayrı threshold adımı.
+- [ ] E aşamasında bulundu: `gateway/internal/metrics/metrics.go` `gateway_active_connections`'ı `defer` ile düşürmüyor, yarıda kesilen her yanıtta sayaç bir fazla kalıyor. İstemcinin iptal ettiği istek de logda ve HTTP metriğinde 502 görünüyor.
 
 **Test:** `observability` profilini aç, bir .NET servisini durdur.
 

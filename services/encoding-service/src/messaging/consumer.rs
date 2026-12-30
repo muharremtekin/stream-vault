@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{watch, Semaphore};
 use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn, Instrument};
 use tracing_opentelemetry::OpenTelemetrySpanExt;
 
@@ -22,6 +23,10 @@ pub trait JobProcessor: Send + Sync {
     async fn mark_queued(&self, _job: &EncodingJob) {}
 
     async fn process(&self, job: EncodingJob) -> Result<()>;
+
+    /// Called once per job, after its last attempt failed. Not called for
+    /// `EncodingError::Publish`: the video is encoded.
+    async fn on_failed(&self, _job: &EncodingJob, _error: &EncodingError) {}
 }
 
 pub struct JobConsumer {
@@ -112,6 +117,70 @@ mod tests {
         assert_eq!(1, processor.attempts.load(Ordering::SeqCst));
     }
 
+    /// Fails every attempt with the same error.
+    struct FailingProcessor {
+        error: fn() -> EncodingError,
+        attempts: AtomicUsize,
+        failed_events: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl JobProcessor for FailingProcessor {
+        async fn process(&self, _job: EncodingJob) -> Result<()> {
+            self.attempts.fetch_add(1, Ordering::SeqCst);
+            Err((self.error)())
+        }
+
+        async fn on_failed(&self, _job: &EncodingJob, _error: &EncodingError) {
+            self.failed_events.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// Returns the number of attempts and of failed events with 3 retries.
+    async fn run_failing(error: fn() -> EncodingError) -> (usize, usize) {
+        let processor = Arc::new(FailingProcessor {
+            error,
+            attempts: AtomicUsize::new(0),
+            failed_events: AtomicUsize::new(0),
+        });
+
+        assert!(runner(processor.clone(), 3).run(job(1)).await.is_err());
+        (
+            processor.attempts.load(Ordering::SeqCst),
+            processor.failed_events.load(Ordering::SeqCst),
+        )
+    }
+
+    #[tokio::test]
+    async fn run_publishes_failed_once_after_retries() {
+        let counts = run_failing(|| EncodingError::Transcode("ffmpeg failed".into())).await;
+
+        assert_eq!((4, 1), counts);
+    }
+
+    #[tokio::test]
+    async fn run_does_not_retry_validation_error() {
+        let counts = run_failing(|| EncodingError::Validation("file is empty".into())).await;
+
+        assert_eq!((1, 1), counts);
+    }
+
+    /// Four attempts could outlast the consumer timeout of the queue. The broker
+    /// would then deliver the job again and its attempts would start from zero.
+    #[tokio::test]
+    async fn run_does_not_retry_transcode_timeout() {
+        let counts = run_failing(|| EncodingError::TranscodeTimeout("4k".into())).await;
+
+        assert_eq!((1, 1), counts);
+    }
+
+    #[tokio::test]
+    async fn run_does_not_retry_or_fail_the_job_after_publish_error() {
+        let counts = run_failing(|| EncodingError::Publish("broker is away".into())).await;
+
+        assert_eq!((1, 0), counts);
+    }
+
     struct BlockingProcessor {
         queued: AtomicUsize,
         active: AtomicUsize,
@@ -190,7 +259,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn drain_finishes_running_jobs_and_does_not_start_waiting_ones() {
+    async fn stop_drops_running_jobs_and_does_not_start_waiting_ones() {
         let (started_tx, mut started_rx) = mpsc::unbounded_channel();
         let processor = Arc::new(BlockingProcessor {
             queued: AtomicUsize::new(0),
@@ -206,21 +275,23 @@ mod tests {
             let (runner, result_tx) = (runner.clone(), result_tx.clone());
             in_flight.spawn(async move {
                 let result = runner.run(job(id)).await;
-                result_tx.send((id, result)).unwrap();
+                result_tx.send(result).unwrap();
             });
         }
         assert_eq!("job-0", started_rx.recv().await.unwrap());
 
-        // The running job can only end after the drain has begun.
-        tokio::join!(runner.drain(&mut in_flight), async {
-            processor.release.add_permits(2);
-        });
+        // Nothing releases the running job: it can only end by being dropped.
+        tokio::time::timeout(Duration::from_secs(1), runner.stop(&mut in_flight))
+            .await
+            .expect("stop should not wait for the running job");
 
-        let mut results = [result_rx.recv().await.unwrap(), result_rx.recv().await.unwrap()];
-        results.sort_by_key(|(id, _)| *id);
-        assert!(results[0].1.is_ok());
-        assert!(matches!(results[1].1, Err(EncodingError::NotStarted)));
+        for _ in 0..2 {
+            let result = result_rx.recv().await.unwrap();
+            assert!(matches!(result, Err(EncodingError::Interrupted)));
+        }
         assert!(started_rx.try_recv().is_err());
+        // The dropped job gave its slot back.
+        assert_eq!(1, runner.permits.available_permits());
     }
 
     #[test]
@@ -242,6 +313,7 @@ struct JobRunner {
     permits: Arc<Semaphore>,
     max_retries: u32,
     retry_delay: Duration,
+    stopping: CancellationToken,
 }
 
 impl JobRunner {
@@ -257,23 +329,44 @@ impl JobRunner {
             permits: Arc::new(Semaphore::new(max_concurrent_jobs)),
             max_retries,
             retry_delay,
+            stopping: CancellationToken::new(),
         }
     }
 
+    /// Runs the job, or drops it wherever it is when the consumer stops.
     async fn run(&self, job: EncodingJob) -> Result<()> {
+        tokio::select! {
+            // Checked first: a slot that a dropped job frees must not start a waiting one
+            biased;
+            _ = self.stopping.cancelled() => Err(EncodingError::Interrupted),
+            result = self.run_to_end(job) => result,
+        }
+    }
+
+    async fn run_to_end(&self, job: EncodingJob) -> Result<()> {
         self.processor.mark_queued(&job).await;
 
         let _permit = self
             .permits
             .acquire()
             .await
-            .map_err(|_| EncodingError::NotStarted)?;
+            .map_err(|e| EncodingError::Internal(format!("job slots closed: {}", e)))?;
 
         // max_retries is the number of retries after the initial attempt.
         for retry in 0..=self.max_retries {
             match self.processor.process(job.clone()).await {
                 Ok(()) => return Ok(()),
-                Err(error) if retry < self.max_retries => {
+                // A new attempt cannot repair a bad file or make a long transcode
+                // faster, and after a publish error the video is already encoded
+                Err(error)
+                    if retry < self.max_retries
+                        && !matches!(
+                            error,
+                            EncodingError::Validation(_)
+                                | EncodingError::TranscodeTimeout(_)
+                                | EncodingError::Publish(_)
+                        ) =>
+                {
                     warn!(
                         job_id = %job.job_id,
                         error = %error,
@@ -283,16 +376,21 @@ impl JobRunner {
                     );
                     tokio::time::sleep(self.retry_delay).await;
                 }
-                Err(error) => return Err(error),
+                Err(error) => {
+                    if !matches!(error, EncodingError::Publish(_)) {
+                        self.processor.on_failed(&job, &error).await;
+                    }
+                    return Err(error);
+                }
             }
         }
 
         unreachable!("the inclusive retry range always executes the initial attempt")
     }
 
-    /// Waits for the running jobs. The jobs without a slot end as `NotStarted`.
-    async fn drain(&self, in_flight: &mut JoinSet<()>) {
-        self.permits.close();
+    /// Drops the unfinished jobs and waits until their messages are back in the queue.
+    async fn stop(&self, in_flight: &mut JoinSet<()>) {
+        self.stopping.cancel();
         while let Some(result) = in_flight.join_next().await {
             if let Err(join_error) = result {
                 error!(error = %join_error, "encoding job task failed during shutdown");
@@ -350,8 +448,6 @@ impl JobConsumer {
             Connection::connect(&self.config.url, ConnectionProperties::default()).await?;
         let channel = connection.create_channel().await?;
         let prefetch = effective_prefetch(self.config.prefetch, self.max_concurrent_jobs);
-        // The previous connection closed its slots when it ended
-        self.runner.permits = Arc::new(Semaphore::new(self.max_concurrent_jobs));
 
         channel
             .basic_qos(prefetch, BasicQosOptions::default())
@@ -386,7 +482,7 @@ impl JobConsumer {
                     let _ = channel
                         .basic_cancel("encoding-consumer", BasicCancelOptions::default())
                         .await;
-                    self.runner.drain(&mut in_flight).await;
+                    self.runner.stop(&mut in_flight).await;
                     let _ = channel.close(200, "shutdown").await;
                     return Ok(());
                 }
@@ -406,12 +502,12 @@ impl JobConsumer {
                         }
                         Some(Err(e)) => {
                             error!(error = %e, "delivery error");
-                            self.runner.drain(&mut in_flight).await;
+                            Self::drop_jobs(&mut in_flight).await;
                             return Err(e.into());
                         }
                         None => {
                             warn!("consumer channel closed");
-                            self.runner.drain(&mut in_flight).await;
+                            Self::drop_jobs(&mut in_flight).await;
                             return Err(crate::error::EncodingError::Internal(
                                 "consumer channel closed".into(),
                             ));
@@ -420,6 +516,19 @@ impl JobConsumer {
                 }
             }
         }
+    }
+
+    /// For a lost connection. The broker has already put the messages back in
+    /// the queue, so finishing the jobs is wasted work. They are not nacked:
+    /// on a closed connection lapin may never answer.
+    async fn drop_jobs(in_flight: &mut JoinSet<()>) {
+        if !in_flight.is_empty() {
+            warn!(
+                jobs = in_flight.len(),
+                "connection lost, dropping unfinished jobs"
+            );
+        }
+        in_flight.shutdown().await;
     }
 
     async fn handle_delivery(
@@ -472,7 +581,7 @@ impl JobConsumer {
                     info!(job_id = %job.job_id, "job processed successfully");
                     let _ = delivery.ack(BasicAckOptions::default()).await;
                 }
-                Err(EncodingError::NotStarted) => {
+                Err(EncodingError::Interrupted) => {
                     info!(job_id = %job.job_id, "consumer is stopping, returning job to the queue");
                     let _ = delivery
                         .nack(BasicNackOptions {
@@ -485,7 +594,7 @@ impl JobConsumer {
                     error!(
                         job_id = %job.job_id,
                         error = %e,
-                        "job failed after all retries, sending to DLX"
+                        "job failed, sending to DLX"
                     );
                     let _ = delivery
                         .nack(BasicNackOptions {

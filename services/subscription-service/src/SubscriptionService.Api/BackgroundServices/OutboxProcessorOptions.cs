@@ -10,9 +10,9 @@ public class OutboxProcessorOptions
     [Range(1, int.MaxValue, ErrorMessage = "OutboxProcessor:IntervalSeconds must be positive.")]
     public int IntervalSeconds { get; set; } = 5;
 
-    /// <summary>Bir mesajın dead-letter'a taşınmadan önce yapabileceği maksimum deneme sayısı. Varsayılan: 3</summary>
+    /// <summary>Bir mesajın dead-letter'a taşınmadan önce yapabileceği maksimum deneme sayısı. Varsayılan: 10</summary>
     [Range(1, int.MaxValue, ErrorMessage = "OutboxProcessor:MaxRetryCount must be positive.")]
-    public int MaxRetryCount { get; set; } = 3;
+    public int MaxRetryCount { get; set; } = 10;
 
     /// <summary>Her döngüde işlenecek maksimum mesaj sayısı. Varsayılan: 50</summary>
     [Range(1, int.MaxValue, ErrorMessage = "OutboxProcessor:BatchSize must be positive.")]

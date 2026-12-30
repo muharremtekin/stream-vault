@@ -13,6 +13,7 @@ public class RabbitMqPublisher : IEventPublisher, IAsyncDisposable
     private readonly ILogger<RabbitMqPublisher> _logger;
     private readonly string _connectionString;
     private readonly string _exchange;
+    private readonly TimeSpan _publishTimeout = TimeSpan.FromSeconds(5);
     private IConnection? _connection;
     private IChannel? _channel;
     private readonly SemaphoreSlim _lock = new(1, 1);
@@ -25,7 +26,39 @@ public class RabbitMqPublisher : IEventPublisher, IAsyncDisposable
         _exchange = "catalog.events";
     }
 
+    // For tests: an open connection and a short timeout.
+    internal RabbitMqPublisher(
+        IOptions<RabbitMqOptions> rabbitMqOptions,
+        ILogger<RabbitMqPublisher> logger,
+        IConnection connection,
+        TimeSpan publishTimeout)
+        : this(rabbitMqOptions, logger)
+    {
+        _connection = connection;
+        _publishTimeout = publishTimeout;
+    }
+
     public async Task PublishAsync(string routingKey, string payload, CancellationToken cancellationToken = default)
+    {
+        // The client waits for the confirm without a limit of its own.
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(_publishTimeout);
+
+        try
+        {
+            await SendAsync(routingKey, payload, timeout.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Declaring first makes the next publish wait for an answer. Otherwise every
+            // try would leave one more copy of the event with a blocked broker.
+            _exchangeDeclared = false;
+            throw new TimeoutException(
+                $"RabbitMQ did not confirm '{routingKey}' within {_publishTimeout.TotalSeconds} seconds.");
+        }
+    }
+
+    private async Task SendAsync(string routingKey, string payload, CancellationToken cancellationToken)
     {
         var channel = await GetChannelAsync(cancellationToken);
 
@@ -61,7 +94,7 @@ public class RabbitMqPublisher : IEventPublisher, IAsyncDisposable
         await channel.BasicPublishAsync(
             exchange: _exchange,
             routingKey: routingKey,
-            mandatory: false,
+            mandatory: true,
             basicProperties: properties,
             body: body,
             cancellationToken: cancellationToken);
@@ -86,11 +119,17 @@ public class RabbitMqPublisher : IEventPublisher, IAsyncDisposable
             {
                 var factory = new ConnectionFactory { Uri = new Uri(_connectionString) };
                 _connection = await factory.CreateConnectionAsync(cancellationToken);
-                _exchangeDeclared = false;
                 _logger.LogInformation("RabbitMQ connection established for catalog events.");
             }
 
-            _channel = await _connection.CreateChannelAsync(cancellationToken: cancellationToken);
+            // With tracking, BasicPublishAsync returns after the confirm and throws on a nack or a returned message.
+            _channel = await _connection.CreateChannelAsync(
+                new CreateChannelOptions(
+                    publisherConfirmationsEnabled: true,
+                    publisherConfirmationTrackingEnabled: true),
+                cancellationToken);
+            // A missing exchange closes the channel, so a new channel declares it again.
+            _exchangeDeclared = false;
             _logger.LogInformation("RabbitMQ channel created for catalog events.");
             return _channel;
         }

@@ -3,6 +3,7 @@ package messaging
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -13,9 +14,13 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/streamvault/streaming-service/internal/amqpconn"
 	"github.com/streamvault/streaming-service/internal/config"
 	"github.com/streamvault/streaming-service/internal/telemetry"
 )
+
+// confirmTimeout bounds the wait for the broker, because publish holds the mutex meanwhile.
+const confirmTimeout = 5 * time.Second
 
 type EncodingJob struct {
 	JobID        string    `json:"job_id"`
@@ -48,32 +53,44 @@ type Publisher interface {
 	Close() error
 }
 
+// publishChannel is what publish needs from a channel, small enough to fake in tests.
+type publishChannel interface {
+	publish(ctx context.Context, exchange, routingKey string, mandatory, immediate bool, msg amqp.Publishing) (confirmation, error)
+	Close() error
+}
+
+type confirmation interface {
+	WaitContext(ctx context.Context) (acked bool, err error)
+}
+
+// amqpChannel exists because tests cannot build an *amqp.DeferredConfirmation.
+type amqpChannel struct{ *amqp.Channel }
+
+func (c amqpChannel) publish(ctx context.Context, exchange, routingKey string, mandatory, immediate bool, msg amqp.Publishing) (confirmation, error) {
+	return c.PublishWithDeferredConfirmWithContext(ctx, exchange, routingKey, mandatory, immediate, msg)
+}
+
 type amqpPublisher struct {
 	mu              sync.Mutex
-	conn            *amqp.Connection
-	channel         *amqp.Channel
+	conn            *amqpconn.Conn
+	channel         publishChannel
+	returns         <-chan amqp.Return
+	confirmTimeout  time.Duration
 	exchange        string
 	routingKey      string
 	watchExchange   string
 	watchRoutingKey string
 }
 
-func NewPublisher(conn *amqp.Connection, cfg config.RabbitMQConfig) (Publisher, error) {
-	ch, err := conn.Channel()
-	if err != nil {
-		return nil, fmt.Errorf("opening rabbitmq channel: %w", err)
-	}
-
-	log.Info().Str("exchange", cfg.Exchange).Str("routing_key", cfg.PublishRoutingKey).Msg("rabbitmq publisher ready")
-
+func NewPublisher(conn *amqpconn.Conn, cfg config.RabbitMQConfig) Publisher {
 	return &amqpPublisher{
 		conn:            conn,
-		channel:         ch,
+		confirmTimeout:  confirmTimeout,
 		exchange:        cfg.Exchange,
 		routingKey:      cfg.PublishRoutingKey,
 		watchExchange:   cfg.WatchExchange,
 		watchRoutingKey: cfg.WatchRoutingKey,
-	}, nil
+	}
 }
 
 func (p *amqpPublisher) recreateChannel() error {
@@ -82,10 +99,17 @@ func (p *amqpPublisher) recreateChannel() error {
 	}
 	ch, err := p.conn.Channel()
 	if err != nil {
-		return fmt.Errorf("recreating rabbitmq channel: %w", err)
+		return fmt.Errorf("opening rabbitmq channel: %w", err)
 	}
-	p.channel = ch
-	log.Info().Msg("rabbitmq publisher channel recreated")
+	if err := ch.Confirm(false); err != nil {
+		ch.Close()
+		return fmt.Errorf("enabling publisher confirms: %w", err)
+	}
+	// Returns can arrive after publish stopped waiting. A full buffer would block
+	// the whole connection, so leave room for more than one.
+	p.returns = ch.NotifyReturn(make(chan amqp.Return, 16))
+	p.channel = amqpChannel{ch}
+	log.Info().Msg("rabbitmq publisher channel opened")
 	return nil
 }
 
@@ -117,19 +141,63 @@ func (p *amqpPublisher) publish(ctx context.Context, exchange, routingKey string
 		Body:         body,
 	}
 
-	err := p.channel.PublishWithContext(ctx, exchange, routingKey, false, false, publishing)
+	if p.channel == nil {
+		if err := p.recreateChannel(); err != nil {
+			return err
+		}
+	}
+
+	confirm, err := p.channel.publish(ctx, exchange, routingKey, true, false, publishing)
 	if err != nil {
 		log.Warn().Err(err).Msg("publish failed, attempting channel recreation")
 		if recreateErr := p.recreateChannel(); recreateErr != nil {
 			return fmt.Errorf("publish (channel recreation failed): %w", recreateErr)
 		}
-		err = p.channel.PublishWithContext(ctx, exchange, routingKey, false, false, publishing)
+		confirm, err = p.channel.publish(ctx, exchange, routingKey, true, false, publishing)
 		if err != nil {
 			return fmt.Errorf("publish (retry failed): %w", err)
 		}
 	}
 
+	return p.waitConfirm(ctx, confirm, messageID)
+}
+
+// waitConfirm returns nil once the broker has put the message into a queue.
+// After a timeout the channel stays in use: every message has its own confirm,
+// and opening a new channel could block on the same slow broker.
+func (p *amqpPublisher) waitConfirm(ctx context.Context, confirm confirmation, messageID string) error {
+	ctx, cancel := context.WithTimeout(ctx, p.confirmTimeout)
+	defer cancel()
+
+	acked, err := confirm.WaitContext(ctx)
+	returned := p.wasReturned(messageID)
+	if err != nil {
+		return fmt.Errorf("waiting for publisher confirm: %w", err)
+	}
+	if !acked {
+		return errors.New("message not confirmed by the broker")
+	}
+	if returned {
+		return errors.New("message returned by the broker: no queue is bound to its routing key")
+	}
 	return nil
+}
+
+// wasReturned empties the returns. The broker sends a return before the confirm
+// of the same message, so it is already here when the confirm is.
+func (p *amqpPublisher) wasReturned(messageID string) bool {
+	returned := false
+	for {
+		select {
+		case ret, ok := <-p.returns:
+			if !ok {
+				return returned
+			}
+			returned = returned || ret.MessageId == messageID
+		default:
+			return returned
+		}
+	}
 }
 
 func (p *amqpPublisher) PublishEncodingJob(ctx context.Context, job EncodingJob) error {

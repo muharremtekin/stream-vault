@@ -12,6 +12,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/streamvault/notification-service/internal/amqpconn"
 	"github.com/streamvault/notification-service/internal/dispatcher"
 	"github.com/streamvault/notification-service/internal/model"
 	"github.com/streamvault/notification-service/internal/telemetry"
@@ -28,17 +29,13 @@ type SubscriptionConsumer struct {
 }
 
 // NewSubscriptionConsumer creates a new SubscriptionConsumer.
-func NewSubscriptionConsumer(conn *amqp.Connection, queue string, prefetch int, d *dispatcher.Dispatcher, tmpl *template.Engine) (*SubscriptionConsumer, error) {
-	base, err := newBaseConsumer(conn, queue, prefetch)
-	if err != nil {
-		return nil, err
-	}
-	return &SubscriptionConsumer{base: base, dispatcher: d, tmpl: tmpl}, nil
+func NewSubscriptionConsumer(conn *amqpconn.Conn, queue string, prefetch int, d *dispatcher.Dispatcher, tmpl *template.Engine) *SubscriptionConsumer {
+	return &SubscriptionConsumer{base: newBaseConsumer(conn, queue, prefetch), dispatcher: d, tmpl: tmpl}
 }
 
 // Start begins consuming messages with reconnection logic.
 func (c *SubscriptionConsumer) Start(ctx context.Context) {
-	for {
+	for c.base.reconnect(ctx) {
 		if err := c.consumeLoop(ctx); err != nil {
 			log.Error().Err(err).Msg("subscription consumer loop exited with error")
 		}
@@ -51,10 +48,6 @@ func (c *SubscriptionConsumer) Start(ctx context.Context) {
 			log.Info().Msg("subscription consumer stopping (context cancelled)")
 			return
 		default:
-		}
-
-		if !c.base.reconnect(ctx) {
-			return
 		}
 	}
 }
@@ -141,7 +134,7 @@ func (c *SubscriptionConsumer) handleSubscriptionCreated(ctx context.Context, ms
 		"PeriodEnd":   formatDate(data.PeriodEnd),
 	})
 
-	_, err := c.dispatcher.Dispatch(ctx, &dispatcher.DispatchRequest{
+	notify(ctx, msg, c.dispatcher, &dispatcher.DispatchRequest{
 		UserID:        data.UserID,
 		Type:          "subscription.created",
 		Category:      "subscription",
@@ -152,13 +145,6 @@ func (c *SubscriptionConsumer) handleSubscriptionCreated(ctx context.Context, ms
 		EmailSubject:  "StreamVault - Hoş Geldiniz!",
 		EmailHTMLBody: emailBody,
 	})
-	if err != nil {
-		log.Error().Err(err).Str("user_id", data.UserID).Msg("failed to dispatch subscription.created notification")
-		msg.Nack(false, true)
-		return
-	}
-
-	msg.Ack(false)
 }
 
 func (c *SubscriptionConsumer) handleSubscriptionCancelled(ctx context.Context, msg amqp.Delivery, payload []byte) {
@@ -169,7 +155,7 @@ func (c *SubscriptionConsumer) handleSubscriptionCancelled(ctx context.Context, 
 		return
 	}
 
-	_, err := c.dispatcher.Dispatch(ctx, &dispatcher.DispatchRequest{
+	notify(ctx, msg, c.dispatcher, &dispatcher.DispatchRequest{
 		UserID:   data.UserID,
 		Type:     "subscription.cancelled",
 		Category: "subscription",
@@ -178,13 +164,6 @@ func (c *SubscriptionConsumer) handleSubscriptionCancelled(ctx context.Context, 
 		Icon:     "x-circle",
 		Channels: []string{"email", "inapp"},
 	})
-	if err != nil {
-		log.Error().Err(err).Str("user_id", data.UserID).Msg("failed to dispatch subscription.cancelled notification")
-		msg.Nack(false, true)
-		return
-	}
-
-	msg.Ack(false)
 }
 
 func (c *SubscriptionConsumer) handlePlanChanged(ctx context.Context, msg amqp.Delivery, payload []byte) {
@@ -195,7 +174,7 @@ func (c *SubscriptionConsumer) handlePlanChanged(ctx context.Context, msg amqp.D
 		return
 	}
 
-	_, err := c.dispatcher.Dispatch(ctx, &dispatcher.DispatchRequest{
+	notify(ctx, msg, c.dispatcher, &dispatcher.DispatchRequest{
 		UserID:   data.UserID,
 		Type:     "plan.changed",
 		Category: "subscription",
@@ -204,13 +183,6 @@ func (c *SubscriptionConsumer) handlePlanChanged(ctx context.Context, msg amqp.D
 		Icon:     "refresh-cw",
 		Channels: []string{"email", "inapp"},
 	})
-	if err != nil {
-		log.Error().Err(err).Str("user_id", data.UserID).Msg("failed to dispatch plan.changed notification")
-		msg.Nack(false, true)
-		return
-	}
-
-	msg.Ack(false)
 }
 
 func (c *SubscriptionConsumer) handleSubscriptionExpired(ctx context.Context, msg amqp.Delivery, payload []byte) {
@@ -221,7 +193,7 @@ func (c *SubscriptionConsumer) handleSubscriptionExpired(ctx context.Context, ms
 		return
 	}
 
-	_, err := c.dispatcher.Dispatch(ctx, &dispatcher.DispatchRequest{
+	notify(ctx, msg, c.dispatcher, &dispatcher.DispatchRequest{
 		UserID:   data.UserID,
 		Type:     "subscription.expired",
 		Category: "subscription",
@@ -230,13 +202,6 @@ func (c *SubscriptionConsumer) handleSubscriptionExpired(ctx context.Context, ms
 		Icon:     "clock",
 		Channels: []string{"email", "inapp"},
 	})
-	if err != nil {
-		log.Error().Err(err).Str("user_id", data.UserID).Msg("failed to dispatch subscription.expired notification")
-		msg.Nack(false, true)
-		return
-	}
-
-	msg.Ack(false)
 }
 
 // formatDate renders an ISO 8601 timestamp as dd.MM.yyyy and returns any other

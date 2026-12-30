@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -61,9 +62,9 @@ type DispatchRequest struct {
 	EmailHTMLBody string
 }
 
-// Dispatch creates a notification, saves it to the store, and sends it via the requested channels
-// filtered by user preferences.
-func (d *Dispatcher) Dispatch(ctx context.Context, req *DispatchRequest) (*store.Notification, error) {
+// Dispatch creates a notification and sends it via the requested channels filtered by user
+// preferences. The in-app channel stays pending until the caller passes the result to Save.
+func (d *Dispatcher) Dispatch(ctx context.Context, req *DispatchRequest) *store.Notification {
 	prefs, err := d.prefStore.Get(ctx, req.UserID)
 	if err != nil {
 		log.Error().Err(err).Str("user_id", req.UserID).Msg("failed to load preferences, using defaults")
@@ -100,7 +101,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req *DispatchRequest) (*store
 				}
 			}
 		case "inapp":
-			// In-app delivery happens after the notification is saved (below).
+			// In-app delivery happens after the notification is saved (see Save).
 			delivery = "pending"
 		}
 
@@ -120,7 +121,9 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req *DispatchRequest) (*store
 		channelStatuses = append(channelStatuses, cs)
 	}
 
-	notification := &store.Notification{
+	return &store.Notification{
+		// Set before the first save, so that saving again cannot store it twice.
+		ID:       bson.NewObjectID(),
 		UserID:   req.UserID,
 		Type:     req.Type,
 		Category: req.Category,
@@ -130,28 +133,32 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req *DispatchRequest) (*store
 		Action:   req.Action,
 		Channels: channelStatuses,
 	}
+}
 
-	if err := d.notifStore.Create(ctx, notification); err != nil {
-		return nil, err
+// Save saves a dispatched notification to the store and then delivers it in-app.
+// After an error nothing was delivered and the caller may try again.
+func (d *Dispatcher) Save(ctx context.Context, n *store.Notification) error {
+	if err := d.notifStore.Create(ctx, n); err != nil {
+		return err
 	}
 
-	// Deliver in-app notification via WebSocket after save (so we have the ID).
-	for i, cs := range channelStatuses {
+	// Deliver in-app notification via WebSocket after save, so that the user can mark it as read.
+	for i, cs := range n.Channels {
 		if cs.Channel == "inapp" && cs.Status == "pending" {
-			d.inAppSender.Send(req.UserID, notification)
-			channelStatuses[i].Status = "sent"
-			channelStatuses[i].SentAt = time.Now().UTC()
+			d.inAppSender.Send(n.UserID, n)
+			n.Channels[i].Status = "sent"
+			n.Channels[i].SentAt = time.Now().UTC()
 		}
 	}
 
 	log.Info().
-		Str("user_id", req.UserID).
-		Str("type", req.Type).
-		Str("category", req.Category).
-		Int("channels", len(req.Channels)).
+		Str("user_id", n.UserID).
+		Str("type", n.Type).
+		Str("category", n.Category).
+		Int("channels", len(n.Channels)).
 		Msg("notification dispatched")
 
-	return notification, nil
+	return nil
 }
 
 // sendEmail sends the request to the user's registered address and returns the

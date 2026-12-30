@@ -20,4 +20,8 @@ public class OutboxMessage
     public int RetryCount { get; set; }
 
     public string? ErrorMessage { get; set; }
+
+    public DateTime? NextAttemptAt { get; set; }
+
+    public DateTime? DeadLetteredAt { get; set; }
 }

@@ -12,17 +12,17 @@ import (
 	"syscall"
 	"time"
 
-	amqp "github.com/rabbitmq/amqp091-go"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/redis/go-redis/extra/redisotel/v9"
 	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
-	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
 
+	"github.com/streamvault/search-service/internal/amqpconn"
 	"github.com/streamvault/search-service/internal/cache"
 	"github.com/streamvault/search-service/internal/config"
 	"github.com/streamvault/search-service/internal/consumer"
@@ -98,12 +98,8 @@ func main() {
 	}
 
 	// Connect to RabbitMQ
-	rabbitConn, err := amqp.Dial(cfg.RabbitMQ.URL)
-	if err != nil {
-		log.Fatal().Err(err).Msg("rabbitmq connection failed")
-	}
+	rabbitConn := amqpconn.Open(cfg.RabbitMQ.URL)
 	defer rabbitConn.Close()
-	log.Info().Msg("connected to rabbitmq")
 
 	// Connect to Elasticsearch
 	esClient, err := elasticsearch.NewClient(cfg.Elasticsearch)
@@ -133,19 +129,11 @@ func main() {
 	go trendingSvc.StartRotation(ctx)
 
 	// Start RabbitMQ consumers
-	catalogConsumer, err := consumer.NewCatalogConsumer(rabbitConn, cfg.RabbitMQ, indexer, trendingSvc)
-	if err != nil {
-		log.Warn().Err(err).Msg("failed to create catalog consumer")
-	} else {
-		go catalogConsumer.Start(ctx)
-	}
+	catalogConsumer := consumer.NewCatalogConsumer(rabbitConn, cfg.RabbitMQ, indexer, trendingSvc)
+	go catalogConsumer.Start(ctx)
 
-	watchConsumer, err := consumer.NewWatchConsumer(rabbitConn, cfg.RabbitMQ, indexer, redisClient, trendingSvc)
-	if err != nil {
-		log.Warn().Err(err).Msg("failed to create watch consumer")
-	} else {
-		go watchConsumer.Start(ctx)
-	}
+	watchConsumer := consumer.NewWatchConsumer(rabbitConn, cfg.RabbitMQ, indexer, redisClient, trendingSvc)
+	go watchConsumer.Start(ctx)
 
 	// Register with Consul
 	var consulClient *discovery.ConsulClient
@@ -163,7 +151,7 @@ func main() {
 
 	// Build HTTP handler
 	rabbitCheckFn := func() bool {
-		return rabbitConn != nil && !rabbitConn.IsClosed()
+		return !rabbitConn.IsClosed()
 	}
 
 	mux := buildHTTPRouter(esClient, redisClient, cachedSearcher, trendingSvc, searchCache, rabbitCheckFn, &startupReady)
@@ -233,12 +221,8 @@ func main() {
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer shutdownCancel()
 
-	if catalogConsumer != nil {
-		catalogConsumer.Stop()
-	}
-	if watchConsumer != nil {
-		watchConsumer.Stop()
-	}
+	catalogConsumer.Stop()
+	watchConsumer.Stop()
 
 	grpcDone := make(chan struct{})
 	go func() {

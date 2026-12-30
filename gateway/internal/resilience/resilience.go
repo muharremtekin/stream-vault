@@ -19,6 +19,10 @@ import (
 // ErrBulkheadFull is returned when a service's concurrency limit is reached.
 var ErrBulkheadFull = errors.New("bulkhead: max concurrent requests reached")
 
+// ErrClientAborted is returned when the client went away before the response
+// was complete. It says nothing about the health of the service.
+var ErrClientAborted = errors.New("client aborted the request")
+
 // Resilience orchestrates circuit breaker, bulkhead, and timeout patterns
 // for each upstream service.
 type Resilience struct {
@@ -48,12 +52,17 @@ func New(cfg config.ResilienceConfig, serviceNames []string) *Resilience {
 func (r *Resilience) initService(name string) {
 	// Circuit breaker
 	cbSettings := gobreaker.Settings{
-		Name:     fmt.Sprintf("cb-%s", name),
+		Name:        fmt.Sprintf("cb-%s", name),
 		MaxRequests: uint32(r.cfg.CircuitBreaker.SuccessThreshold),
 		Interval:    0, // don't clear counts periodically
 		Timeout:     r.cfg.CircuitBreaker.Timeout,
 		ReadyToTrip: func(counts gobreaker.Counts) bool {
 			return counts.ConsecutiveFailures >= uint32(r.cfg.CircuitBreaker.FailureThreshold)
+		},
+		// Excluded instead of successful: a success would reset the count of
+		// consecutive failures and could close a half-open breaker.
+		IsExcluded: func(err error) bool {
+			return errors.Is(err, ErrClientAborted)
 		},
 		OnStateChange: func(name string, from gobreaker.State, to gobreaker.State) {
 			serviceName := name[3:] // strip "cb-" prefix

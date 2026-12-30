@@ -14,7 +14,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/redis/go-redis/extra/redisotel/v9"
 	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog"
@@ -24,6 +23,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
 
+	"github.com/streamvault/recommendation-service/internal/amqpconn"
 	"github.com/streamvault/recommendation-service/internal/batch"
 	"github.com/streamvault/recommendation-service/internal/cache"
 	"github.com/streamvault/recommendation-service/internal/config"
@@ -121,14 +121,8 @@ func main() {
 	log.Info().Msg("connected to redis")
 
 	// Connect to RabbitMQ
-	var rabbitConn *amqp.Connection
-	rabbitConn, err = amqp.Dial(cfg.RabbitMQ.URL)
-	if err != nil {
-		log.Warn().Err(err).Msg("rabbitmq connection failed, consumers disabled")
-	} else {
-		defer rabbitConn.Close()
-		log.Info().Msg("connected to rabbitmq")
-	}
+	rabbitConn := amqpconn.Open(cfg.RabbitMQ.URL)
+	defer rabbitConn.Close()
 
 	// Create repository, cache, and recommendation engine
 	repo := repository.New(pool)
@@ -136,31 +130,14 @@ func main() {
 	recEngine := engine.New(repo, featureCache)
 
 	// Start RabbitMQ consumers
-	var watchCons *consumer.WatchConsumer
-	var ratingCons *consumer.RatingConsumer
-	var catalogCons *consumer.CatalogConsumer
-	if rabbitConn != nil {
-		watchCons, err = consumer.NewWatchConsumer(rabbitConn, cfg.RabbitMQ, repo, featureCache)
-		if err != nil {
-			log.Warn().Err(err).Msg("failed to create watch consumer")
-		} else {
-			go watchCons.Start(ctx)
-		}
+	watchCons := consumer.NewWatchConsumer(rabbitConn, cfg.RabbitMQ, repo, featureCache)
+	go watchCons.Start(ctx)
 
-		ratingCons, err = consumer.NewRatingConsumer(rabbitConn, cfg.RabbitMQ, repo, featureCache)
-		if err != nil {
-			log.Warn().Err(err).Msg("failed to create rating consumer")
-		} else {
-			go ratingCons.Start(ctx)
-		}
+	ratingCons := consumer.NewRatingConsumer(rabbitConn, cfg.RabbitMQ, repo, featureCache)
+	go ratingCons.Start(ctx)
 
-		catalogCons, err = consumer.NewCatalogConsumer(rabbitConn, cfg.RabbitMQ, repo, featureCache)
-		if err != nil {
-			log.Warn().Err(err).Msg("failed to create catalog consumer")
-		} else {
-			go catalogCons.Start(ctx)
-		}
-	}
+	catalogCons := consumer.NewCatalogConsumer(rabbitConn, cfg.RabbitMQ, repo, featureCache)
+	go catalogCons.Start(ctx)
 
 	// Start batch scheduler (recompute profiles and similarity every 6 hours)
 	batchScheduler := batch.NewScheduler(repo, featureCache, recEngine.ContentBased(), 6*time.Hour)
@@ -179,7 +156,7 @@ func main() {
 
 	// Build HTTP handler
 	rabbitCheckFn := func() bool {
-		return rabbitConn != nil && !rabbitConn.IsClosed()
+		return !rabbitConn.IsClosed()
 	}
 
 	startupReady := &atomic.Bool{}
@@ -281,15 +258,9 @@ func main() {
 	}
 
 	// 5. Stop RabbitMQ consumers
-	if watchCons != nil {
-		watchCons.Stop()
-	}
-	if ratingCons != nil {
-		ratingCons.Stop()
-	}
-	if catalogCons != nil {
-		catalogCons.Stop()
-	}
+	watchCons.Stop()
+	ratingCons.Stop()
+	catalogCons.Stop()
 
 	log.Info().Msg("recommendation service stopped")
 }

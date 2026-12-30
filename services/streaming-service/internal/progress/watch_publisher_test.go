@@ -3,6 +3,8 @@ package progress
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -18,11 +20,12 @@ import (
 type capturingPublisher struct {
 	messaging.Publisher
 	events []messaging.WatchCompletedEvent
+	err    error
 }
 
 func (p *capturingPublisher) PublishWatchCompleted(_ context.Context, event messaging.WatchCompletedEvent) error {
 	p.events = append(p.events, event)
-	return nil
+	return p.err
 }
 
 func sample(t *testing.T, name string) []byte {
@@ -81,5 +84,32 @@ func TestPublishWatchCompleted_ValidInput_MatchesSample(t *testing.T) {
 		if got[name] != want[name] {
 			t.Errorf("%s = %v, want %v", name, got[name], want[name])
 		}
+	}
+}
+
+func TestPublishWatchCompleted_WhenPublishFails_TriesAgainUnlessItTimedOut(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		want int
+	}{
+		"published":      {nil, 1},
+		"broker is away": {errors.New("connection closed"), 2},
+		"timed out":      {fmt.Errorf("waiting for confirm: %w", context.DeadlineExceeded), 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+			publisher := &capturingPublisher{err: tc.err}
+			watch := NewWatchCompletedPublisher(publisher, client, time.Hour)
+
+			for range 2 {
+				if err := watch.PublishWatchCompleted(context.Background(), "user-1", "movie-1", 94.5); err != nil && !errors.Is(err, tc.err) {
+					t.Fatalf("unexpected error: %v", err)
+				}
+			}
+
+			if len(publisher.events) != tc.want {
+				t.Errorf("published %d times, want %d", len(publisher.events), tc.want)
+			}
+		})
 	}
 }

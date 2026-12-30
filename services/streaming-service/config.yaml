@@ -32,6 +32,7 @@ rabbitmq:
   watch_events_routing_key: "watch.completed"
 
 upload:
+  timeout: 30m
   max_file_size: 10737418240
   allowed_types:
     - "video/mp4"

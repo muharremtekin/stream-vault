@@ -57,6 +57,7 @@ services:
     image: redis:7-alpine
     restart: unless-stopped
     volumes:
+      - redis_data:/data
       - ./infrastructure/redis/redis.conf:/usr/local/etc/redis/redis.conf
     command: redis-server /usr/local/etc/redis/redis.conf
     healthcheck:
@@ -92,6 +93,9 @@ services:
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
     restart: unless-stopped
+    # RabbitMQ stores its data under the host name. With a random one, every new
+    # container would start empty and lose the waiting messages.
+    hostname: rabbitmq
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-streamvault}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:?set RABBITMQ_PASS in .env}
@@ -353,6 +357,8 @@ services:
       context: .
       dockerfile: services/encoding-service/Dockerfile
     restart: unless-stopped
+    # Time to return the running jobs to the queue; Docker kills after 10s by default.
+    stop_grace_period: 90s
     environment:
       ENCODING_CONSUL__ADDRESS: *consul-address
       ENCODING_MINIO__ENDPOINT: *minio-endpoint
@@ -704,6 +710,7 @@ volumes:
   mongo_data:
   consul_data:
   rabbitmq_data:
+  redis_data:
   minio_data:
   elasticsearch_data:
   prometheus_data:

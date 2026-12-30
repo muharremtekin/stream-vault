@@ -12,13 +12,13 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
+	"github.com/streamvault/notification-service/internal/amqpconn"
 	"github.com/streamvault/notification-service/internal/config"
 	"github.com/streamvault/notification-service/internal/consumer"
 	"github.com/streamvault/notification-service/internal/discovery"
@@ -103,14 +103,8 @@ func main() {
 	}
 
 	// Connect to RabbitMQ (non-blocking)
-	var rabbitConn *amqp.Connection
-	rabbitConn, err = amqp.Dial(cfg.RabbitMQ.URL)
-	if err != nil {
-		log.Warn().Err(err).Msg("rabbitmq connection failed, consumers will be disabled")
-	} else {
-		defer rabbitConn.Close()
-		log.Info().Msg("connected to rabbitmq")
-	}
+	rabbitConn := amqpconn.Open(cfg.RabbitMQ.URL)
+	defer rabbitConn.Close()
 
 	// Register with Consul (non-blocking)
 	var consulClient *discovery.ConsulClient
@@ -148,40 +142,22 @@ func main() {
 	}()
 	dispatch := dispatcher.NewDispatcher(notifStore, prefStore, emailSender, pushSender, inAppSender, users)
 
-	// Start RabbitMQ consumers (only if connected)
-	var subConsumer *consumer.SubscriptionConsumer
-	var encConsumer *consumer.EncodingConsumer
-	var contentConsumer *consumer.ContentConsumer
+	// Start RabbitMQ consumers
+	subConsumer := consumer.NewSubscriptionConsumer(rabbitConn, cfg.RabbitMQ.SubscriptionQueue, cfg.RabbitMQ.Prefetch, dispatch, tmplEngine)
+	go subConsumer.Start(ctx)
 
-	if rabbitConn != nil {
-		subConsumer, err = consumer.NewSubscriptionConsumer(rabbitConn, cfg.RabbitMQ.SubscriptionQueue, cfg.RabbitMQ.Prefetch, dispatch, tmplEngine)
-		if err != nil {
-			log.Error().Err(err).Msg("failed to create subscription consumer")
-		} else {
-			go subConsumer.Start(ctx)
-		}
+	encConsumer := consumer.NewEncodingConsumer(rabbitConn, cfg.RabbitMQ.EncodingQueue, cfg.RabbitMQ.Prefetch, dispatch, tmplEngine)
+	go encConsumer.Start(ctx)
 
-		encConsumer, err = consumer.NewEncodingConsumer(rabbitConn, cfg.RabbitMQ.EncodingQueue, cfg.RabbitMQ.Prefetch, dispatch, tmplEngine)
-		if err != nil {
-			log.Error().Err(err).Msg("failed to create encoding consumer")
-		} else {
-			go encConsumer.Start(ctx)
-		}
-
-		contentConsumer, err = consumer.NewContentConsumer(rabbitConn, cfg.RabbitMQ.ContentQueue, cfg.RabbitMQ.Prefetch, dispatch, tmplEngine)
-		if err != nil {
-			log.Error().Err(err).Msg("failed to create content consumer")
-		} else {
-			go contentConsumer.Start(ctx)
-		}
-	}
+	contentConsumer := consumer.NewContentConsumer(rabbitConn, cfg.RabbitMQ.ContentQueue, cfg.RabbitMQ.Prefetch, dispatch, tmplEngine)
+	go contentConsumer.Start(ctx)
 
 	// Startup tracking
 	var startupReady atomic.Bool
 
 	// Build HTTP handler
 	rabbitCheckFn := func() bool {
-		return rabbitConn != nil && !rabbitConn.IsClosed()
+		return !rabbitConn.IsClosed()
 	}
 
 	wsHandler := handler.NewWebSocketHandler(hub, cfg.JWT, cfg.WebSocket)
@@ -228,15 +204,9 @@ func main() {
 	defer shutdownCancel()
 
 	// Stop consumers
-	if subConsumer != nil {
-		subConsumer.Stop()
-	}
-	if encConsumer != nil {
-		encConsumer.Stop()
-	}
-	if contentConsumer != nil {
-		contentConsumer.Stop()
-	}
+	subConsumer.Stop()
+	encConsumer.Stop()
+	contentConsumer.Stop()
 
 	// Close WebSocket hub — sends 1001 Going Away to all clients
 	hub.Close()

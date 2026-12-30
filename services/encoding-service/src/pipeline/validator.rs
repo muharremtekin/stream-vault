@@ -60,16 +60,20 @@ impl Validator {
                 "-show_streams",
             ])
             .arg(source_path)
+            .kill_on_drop(true)
             .output()
             .await
             .map_err(|e| EncodingError::FFprobe(format!("failed to execute ffprobe: {}", e)))?;
 
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
-            return Err(EncodingError::FFprobe(format!(
-                "ffprobe exited with {}: {}",
-                output.status, stderr
-            )));
+            let message = format!("ffprobe exited with {}: {}", output.status, stderr);
+            return Err(match output.status.code() {
+                // ffprobe could not read the file, so a retry cannot help
+                Some(_) => EncodingError::Validation(message),
+                // Killed by a signal, for example out of memory: it says nothing about the file
+                None => EncodingError::FFprobe(message),
+            });
         }
 
         let probe: FfprobeOutput = serde_json::from_slice(&output.stdout).map_err(|e| {
@@ -178,6 +182,42 @@ struct FfprobeFormat {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pipeline::tests::write_script;
+
+    /// Validates a file with a shell script in place of ffprobe.
+    async fn validate_with(script: &str) -> Result<VideoMetadata> {
+        let ffprobe = std::env::temp_dir().join(format!("ffprobe-{}", uuid::Uuid::new_v4()));
+        write_script(&ffprobe, script);
+
+        // Any file that is not empty will do
+        let result = Validator::new(ffprobe.to_string_lossy().into_owned())
+            .validate(&ffprobe)
+            .await;
+
+        std::fs::remove_file(&ffprobe).unwrap();
+        result
+    }
+
+    #[tokio::test]
+    async fn validate_with_unreadable_file_returns_validation_error() {
+        let result = validate_with("exit 1").await;
+
+        assert!(
+            matches!(result, Err(EncodingError::Validation(_))),
+            "{result:?}"
+        );
+    }
+
+    /// Validation errors are not retried, and the file may be fine.
+    #[tokio::test]
+    async fn validate_when_ffprobe_is_killed_returns_ffprobe_error() {
+        let result = validate_with("kill -9 $$").await;
+
+        assert!(
+            matches!(result, Err(EncodingError::FFprobe(_))),
+            "{result:?}"
+        );
+    }
 
     #[test]
     fn test_ffprobe_output_parse() {
