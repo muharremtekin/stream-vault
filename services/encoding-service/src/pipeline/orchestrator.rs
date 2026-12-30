@@ -168,6 +168,7 @@ impl JobProcessor for PipelineOrchestrator {
                     duration_seconds: elapsed.as_secs() as i64,
                     error_message: None,
                     completed_at: chrono::Utc::now().to_rfc3339(),
+                    requested_by: job.requested_by.clone(),
                 };
 
                 self.publisher.publish_completed(encoding_result).await?;
@@ -203,6 +204,7 @@ impl JobProcessor for PipelineOrchestrator {
                     duration_seconds: elapsed.as_secs() as i64,
                     error_message: Some(format!("{}", e)),
                     completed_at: chrono::Utc::now().to_rfc3339(),
+                    requested_by: job.requested_by.clone(),
                 };
 
                 // Best-effort publish failure result
@@ -384,6 +386,7 @@ mod tests {
             "failure should include error message"
         );
         assert_eq!(failed[0].event_type, "encoding.job.failed");
+        assert_eq!(failed[0].requested_by, "admin-user");
 
         // No completed events should be published
         let completed = mock_pub.completed_calls.lock().unwrap();
