@@ -2,12 +2,12 @@
 
 Written for an M4 with 16 GB of memory and a 256 GB disk. Every image in the Compose files has a `linux/arm64` build, and the services are compiled for the machine that builds them, so nothing needs Rosetta.
 
-> The full stack has not been started on a Mac yet. If a step does not match what you see, correct it here.
+> These steps were followed on an M4 on 30 December 2026 with Docker Desktop 4.43.1. If a step does not match what you see, correct it here.
 
 ## 1. Docker Desktop
 
 - Use version 4.39 or newer. Older versions crash every Java program on an M4, and Elasticsearch is one.
-- **Settings → Resources**: keep the memory limit at the default 8 GB (half of the machine). Set the disk usage limit to about 64 GB.
+- **Settings → Resources**: keep the memory limit at the default 8 GB (half of the machine). Set the disk usage limit to about 64 GB before the first build: lowering it later deletes every image and volume.
 
 `git`, `curl` and `jq` are needed on the Mac itself. Install `jq` with `brew install jq` if `jq --version` fails.
 
@@ -60,8 +60,10 @@ The 30 sample titles are written without events, so load them once:
 
 ```bash
 curl -s http://localhost:8081/health
-curl -s "http://localhost:8081/api/search?q=Interstellar"
+curl -s "http://localhost:5005/api/search?q=Interstellar"
 ```
+
+The second command asks the search service directly, because the gateway accepts a search only from a signed-in user.
 
 Then open http://localhost:3001 and sign in as `premium@streamvault.com`. `./scripts/test-e2e.sh` tests the whole flow, but it leaves a test user and test content behind.
 
@@ -69,6 +71,7 @@ Then open http://localhost:3001 and sign in as `premium@streamvault.com`. `./scr
 
 | What you see | What to do |
 |--------------|------------|
+| `docker` commands hang and never answer | Quit Docker Desktop and open it again. If it does not quit, end `com.docker.backend` in Activity Monitor |
 | `elasticsearch` exits with code 134, `SIGILL` in its log | Update Docker Desktop |
 | A build stops with `Killed` or exit code 137 | Stop the stack and build the services one at a time: `docker compose build <service>` |
 | Containers restart with exit code 137 while a video is encoded | Set `ENCODING_MAX_CONCURRENT_JOBS=1` in `.env`, then `docker compose up -d` |
