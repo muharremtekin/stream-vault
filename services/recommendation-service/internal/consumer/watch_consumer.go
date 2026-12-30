@@ -119,6 +119,12 @@ func (c *WatchConsumer) handleMessage(ctx context.Context, msg amqp.Delivery) {
 		return
 	}
 
+	if data.ContentID == "" {
+		log.Error().Str("event_id", event.EventID).Msg("watch event without contentId")
+		msg.Nack(false, false)
+		return
+	}
+
 	// Determine interaction type based on completion percentage
 	interactionType := model.InteractionView
 	completionPct := data.CompletionPct

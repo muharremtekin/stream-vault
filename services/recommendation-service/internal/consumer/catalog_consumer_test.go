@@ -47,3 +47,20 @@ func TestCatalogEvent_EmptyContentID_DeadLettered(t *testing.T) {
 		})
 	}
 }
+
+func TestInteractionEvents_EmptyContentID_DeadLettered(t *testing.T) {
+	handlers := map[string]func(context.Context, amqp.Delivery){
+		"watch":  (&WatchConsumer{base: &baseConsumer{}}).handleMessage,
+		"rating": (&RatingConsumer{base: &baseConsumer{}}).handleMessage,
+	}
+	for name, handle := range handlers {
+		t.Run(name, func(t *testing.T) {
+			ack := &fakeAck{}
+			handle(context.Background(), amqp.Delivery{Acknowledger: ack, Body: []byte(`{"data":{"userId":"u1"}}`)})
+
+			if !ack.nacked || ack.requeued {
+				t.Errorf("nacked=%v requeued=%v", ack.nacked, ack.requeued)
+			}
+		})
+	}
+}
