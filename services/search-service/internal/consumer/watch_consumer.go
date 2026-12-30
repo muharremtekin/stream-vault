@@ -148,12 +148,14 @@ func (c *WatchConsumer) handleMessage(ctx context.Context, msg amqp.Delivery) {
 		return
 	}
 
-	if err := c.indexer.IncrementViewCount(ctx, data.ContentID); err != nil {
-		log.Error().Err(err).Str("content_id", data.ContentID).Msg("failed to increment view count in ES")
-		msg.Nack(false, true)
+	if !retryOrDeadLetter(ctx, msg, retryDelays, func() error {
+		return c.indexer.IncrementViewCount(ctx, data.ContentID)
+	}) {
 		return
 	}
 
+	// The Redis counters are best effort. Retrying them here would count the view in
+	// Elasticsearch again.
 	c.trendingSvc.IncrementViewCount(ctx, data.ContentID)
 
 	today := time.Now().UTC().Format("2006-01-02")

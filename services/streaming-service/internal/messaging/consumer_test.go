@@ -3,13 +3,19 @@ package messaging
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/alicebob/miniredis/v2"
 	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/redis/go-redis/v9"
+
+	"github.com/streamvault/streaming-service/internal/amqpconn"
+	"github.com/streamvault/streaming-service/internal/config"
 )
 
 type fakeAcknowledger struct {
@@ -112,4 +118,70 @@ func TestHandleResult_LegacyFlat_Decodes(t *testing.T) {
 		"duration_seconds": float64(120),
 		"requested_by":     nil,
 	})
+}
+
+func TestHandleResult_WithInvalidJson_DeadLetters(t *testing.T) {
+	var got settlement
+
+	(&Consumer{}).handleResult(context.Background(), amqp.Delivery{Acknowledger: &got, Body: []byte("{")})
+
+	if want := (settlement{deadLetters: 1}); got != want {
+		t.Fatalf("settlement = %+v, want %+v", got, want)
+	}
+}
+
+// resultWithRedisDown handles a completed result while the first failures dials to Redis fail.
+func resultWithRedisDown(t *testing.T, failures int) settlement {
+	t.Helper()
+	delays := retryDelays
+	retryDelays = []time.Duration{time.Millisecond}
+	t.Cleanup(func() { retryDelays = delays })
+
+	mr := miniredis.RunT(t)
+	c := &Consumer{redisClient: redis.NewClient(&redis.Options{
+		MaxRetries:    -1,
+		DialerRetries: 1,
+		Dialer: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			if failures > 0 {
+				failures--
+				return nil, errors.New("redis is down")
+			}
+			return (&net.Dialer{}).DialContext(ctx, "tcp", mr.Addr())
+		},
+	})}
+	var got settlement
+	c.handleResult(context.Background(), amqp.Delivery{
+		Acknowledger: &got,
+		Body:         sample(t, "encoding.job.completed.json"),
+	})
+	return got
+}
+
+func TestHandleResult_WhenRedisFailsOnce_RetriesAndAcks(t *testing.T) {
+	if got, want := resultWithRedisDown(t, 1), (settlement{acks: 1}); got != want {
+		t.Fatalf("settlement = %+v, want %+v", got, want)
+	}
+}
+
+func TestHandleResult_WhenRedisStaysDown_DeadLetters(t *testing.T) {
+	if got, want := resultWithRedisDown(t, 100), (settlement{deadLetters: 1}); got != want {
+		t.Fatalf("settlement = %+v, want %+v", got, want)
+	}
+}
+
+func TestStop_WithoutConnection_EndsStart(t *testing.T) {
+	c := NewConsumer(&amqpconn.Conn{}, config.RabbitMQConfig{}, nil)
+	ended := make(chan struct{})
+	go func() {
+		c.Start(context.Background())
+		close(ended)
+	}()
+
+	c.Stop()
+
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Start did not end after Stop")
+	}
 }

@@ -2,12 +2,14 @@ package consumer
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/rs/zerolog/log"
 
 	"github.com/streamvault/notification-service/internal/amqpconn"
+	"github.com/streamvault/notification-service/internal/dispatcher"
 )
 
 // baseConsumer provides shared reconnection and lifecycle logic for all consumers.
@@ -86,4 +88,23 @@ func (b *baseConsumer) reconnect(ctx context.Context) bool {
 // connection, so that a message in progress can still be acked.
 func (b *baseConsumer) stop() {
 	close(b.done)
+}
+
+// notify sends the notification and settles the message. Only saving is retried:
+// the e-mail is already on its way by then and must not go out twice.
+func notify(ctx context.Context, msg amqp.Delivery, d *dispatcher.Dispatcher, req *dispatcher.DispatchRequest) {
+	notification := d.Dispatch(ctx, req)
+
+	saved := retryOrDeadLetter(ctx, msg, retryDelays, func() error {
+		if err := d.Save(ctx, notification); err != nil {
+			return fmt.Errorf("saving %s notification for user %q: %w", req.Type, req.UserID, err)
+		}
+		return nil
+	})
+	if !saved {
+		return
+	}
+	if err := msg.Ack(false); err != nil {
+		log.Error().Err(err).Str("user_id", req.UserID).Msg("ack failed")
+	}
 }

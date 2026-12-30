@@ -128,12 +128,12 @@ func (c *CatalogConsumer) handleMessage(ctx context.Context, msg amqp.Delivery) 
 	// Build content features with computed feature vector
 	cf := buildContentFeaturesFromEvent(&data)
 
-	if err := c.repo.UpsertContentFeatures(ctx, cf); err != nil {
-		log.Error().Err(err).
-			Str("content_id", data.ID).
-			Str("title", data.Title).
-			Msg("failed to upsert content features")
-		msg.Nack(false, true)
+	if !retryOrDeadLetter(ctx, msg, retryDelays, func() error {
+		if err := c.repo.UpsertContentFeatures(ctx, cf); err != nil {
+			return fmt.Errorf("upserting features of content %s: %w", data.ID, err)
+		}
+		return nil
+	}) {
 		return
 	}
 

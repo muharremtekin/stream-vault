@@ -126,12 +126,12 @@ func (c *RatingConsumer) handleMessage(ctx context.Context, msg amqp.Delivery) {
 		Rating:          &rating,
 	}
 
-	if err := c.repo.CreateInteraction(ctx, interaction); err != nil {
-		log.Error().Err(err).
-			Str("user_id", data.UserID).
-			Str("content_id", data.ContentID).
-			Msg("failed to create rating interaction")
-		msg.Nack(false, true)
+	if !retryOrDeadLetter(ctx, msg, retryDelays, func() error {
+		if err := c.repo.CreateInteraction(ctx, interaction); err != nil {
+			return fmt.Errorf("creating rating interaction of user %s with content %s: %w", data.UserID, data.ContentID, err)
+		}
+		return nil
+	}) {
 		return
 	}
 

@@ -98,7 +98,8 @@ func (s *MongoNotificationStore) Create(ctx context.Context, n *Notification) er
 	}
 
 	_, err := s.collection.InsertOne(ctx, n)
-	if err != nil {
+	// A duplicate ID means that an earlier attempt was saved and only its answer got lost.
+	if err != nil && !mongo.IsDuplicateKeyError(err) {
 		return fmt.Errorf("inserting notification: %w", err)
 	}
 	return nil

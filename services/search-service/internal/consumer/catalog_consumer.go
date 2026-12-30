@@ -161,9 +161,9 @@ func (c *CatalogConsumer) handleContentCreated(ctx context.Context, event model.
 	}
 
 	doc := data.ToSearchDocument()
-	if err := c.indexer.UpsertDocument(ctx, doc); err != nil {
-		log.Error().Err(err).Str("content_id", data.ID).Msg("failed to index document")
-		msg.Nack(false, true)
+	if !retryOrDeadLetter(ctx, msg, retryDelays, func() error {
+		return c.indexer.UpsertDocument(ctx, doc)
+	}) {
 		return
 	}
 
@@ -193,9 +193,9 @@ func (c *CatalogConsumer) handleContentUpdated(ctx context.Context, event model.
 		return
 	}
 
-	if err := c.indexer.UpdateDocument(ctx, data.ID, data.ToPartialDocument()); err != nil {
-		log.Error().Err(err).Str("content_id", data.ID).Msg("failed to update document")
-		msg.Nack(false, true)
+	if !retryOrDeadLetter(ctx, msg, retryDelays, func() error {
+		return c.indexer.UpdateDocument(ctx, data.ID, data.ToPartialDocument())
+	}) {
 		return
 	}
 
@@ -217,9 +217,9 @@ func (c *CatalogConsumer) handleContentDelete(ctx context.Context, event model.E
 		return
 	}
 
-	if err := c.indexer.DeleteDocument(ctx, data.ID); err != nil {
-		log.Error().Err(err).Str("content_id", data.ID).Msg("failed to delete document")
-		msg.Nack(false, true)
+	if !retryOrDeadLetter(ctx, msg, retryDelays, func() error {
+		return c.indexer.DeleteDocument(ctx, data.ID)
+	}) {
 		return
 	}
 

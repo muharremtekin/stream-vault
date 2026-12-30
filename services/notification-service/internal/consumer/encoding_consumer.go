@@ -126,7 +126,7 @@ func (c *EncodingConsumer) handleJobCompleted(ctx context.Context, msg amqp.Deli
 		"CompletedAt": event.CompletedAt,
 	})
 
-	_, err := c.dispatcher.Dispatch(ctx, &dispatcher.DispatchRequest{
+	notify(ctx, msg, c.dispatcher, &dispatcher.DispatchRequest{
 		UserID:        event.RequestedBy,
 		Type:          "encoding.completed",
 		Category:      "encoding",
@@ -137,13 +137,6 @@ func (c *EncodingConsumer) handleJobCompleted(ctx context.Context, msg amqp.Deli
 		EmailSubject:  "StreamVault - Encoding Tamamlandı",
 		EmailHTMLBody: emailBody,
 	})
-	if err != nil {
-		log.Error().Err(err).Str("job_id", event.JobID).Msg("failed to dispatch job.completed notification")
-		msg.Nack(false, true)
-		return
-	}
-
-	msg.Ack(false)
 }
 
 func (c *EncodingConsumer) handleJobFailed(ctx context.Context, msg amqp.Delivery, event *model.EncodingResultEvent) {
@@ -155,7 +148,7 @@ func (c *EncodingConsumer) handleJobFailed(ctx context.Context, msg amqp.Deliver
 		"ErrorMessage": event.ErrorMessage,
 	})
 
-	_, err := c.dispatcher.Dispatch(ctx, &dispatcher.DispatchRequest{
+	notify(ctx, msg, c.dispatcher, &dispatcher.DispatchRequest{
 		UserID:        event.RequestedBy,
 		Type:          "encoding.failed",
 		Category:      "encoding",
@@ -166,11 +159,4 @@ func (c *EncodingConsumer) handleJobFailed(ctx context.Context, msg amqp.Deliver
 		EmailSubject:  "StreamVault - Encoding Hatası",
 		EmailHTMLBody: emailBody,
 	})
-	if err != nil {
-		log.Error().Err(err).Str("job_id", event.JobID).Msg("failed to dispatch job.failed notification")
-		msg.Nack(false, true)
-		return
-	}
-
-	msg.Ack(false)
 }

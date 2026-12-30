@@ -224,10 +224,14 @@ func (c *Consumer) handleResult(ctx context.Context, msg amqp.Delivery) {
 	if result.Status == "completed" {
 		key := fmt.Sprintf("stream-info:%s", result.ContentID)
 		data, _ := json.Marshal(result)
-		if err := c.redisClient.Set(ctx, key, data, 0).Err(); err != nil {
-			log.Error().Err(err).Str("content_id", result.ContentID).Msg("failed to cache stream info")
-			span.RecordError(err)
-			msg.Nack(false, true)
+		cached := retryOrDeadLetter(ctx, msg, retryDelays, func() error {
+			if err := c.redisClient.Set(ctx, key, data, 0).Err(); err != nil {
+				span.RecordError(err)
+				return fmt.Errorf("caching stream info of %s: %w", result.ContentID, err)
+			}
+			return nil
+		})
+		if !cached {
 			return
 		}
 		log.Info().Str("content_id", result.ContentID).Msg("stream info cached")

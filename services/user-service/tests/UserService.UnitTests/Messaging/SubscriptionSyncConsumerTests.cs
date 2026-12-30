@@ -1,8 +1,11 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using RabbitMQ.Client;
+using RabbitMQ.Client.Events;
 using UserService.Application.Interfaces;
 using UserService.Domain.Entities;
 using UserService.Domain.Enums;
@@ -124,4 +127,77 @@ public class SubscriptionSyncConsumerTests
         await Assert.ThrowsAnyAsync<JsonException>(
             () => consumer.HandleMessageAsync("subscription.created", json, CancellationToken.None));
     }
+
+    [Fact]
+    public async Task HandleMessage_WithInvalidJson_DeadLetters()
+    {
+        var channel = new Mock<IChannel>();
+
+        // An endless wait, so the test times out if the message is tried again.
+        await CreateConsumer()
+            .ProcessDeliveryAsync(channel.Object, Delivery("not json"), [Timeout.InfiniteTimeSpan], CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(5));
+
+        channel.Verify(c => c.BasicNackAsync(7, false, false, It.IsAny<CancellationToken>()), Times.Once);
+        channel.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Retry_WhenAlwaysFailing_StopsAfterLimit()
+    {
+        var channel = new Mock<IChannel>();
+        GivenDatabaseIsDown();
+
+        await CreateConsumer().ProcessDeliveryAsync(
+            channel.Object, CreatedDelivery(), [TimeSpan.Zero, TimeSpan.Zero], CancellationToken.None);
+
+        _repository.Verify(r => r.GetByIdAsync(SampleUserId, It.IsAny<CancellationToken>()), Times.Exactly(3));
+        channel.Verify(c => c.BasicNackAsync(7, false, false, It.IsAny<CancellationToken>()), Times.Once);
+        channel.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Retry_WhenNextTrySucceeds_Acks()
+    {
+        var channel = new Mock<IChannel>();
+        var user = new User { Id = SampleUserId, Role = SubscriptionTier.Free };
+        _repository
+            .SetupSequence(r => r.GetByIdAsync(SampleUserId, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException("PostgreSQL is not reachable"))
+            .ReturnsAsync(user);
+
+        await CreateConsumer().ProcessDeliveryAsync(
+            channel.Object, CreatedDelivery(), [TimeSpan.Zero], CancellationToken.None);
+
+        Assert.Equal(SubscriptionTier.Basic, user.Role);
+        channel.Verify(c => c.BasicAckAsync(7, false, It.IsAny<CancellationToken>()), Times.Once);
+        channel.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Retry_WhenShuttingDown_NeitherAcksNorNacks()
+    {
+        var channel = new Mock<IChannel>();
+        using var shutdown = new CancellationTokenSource();
+        GivenDatabaseIsDown();
+
+        var processing = CreateConsumer().ProcessDeliveryAsync(
+            channel.Object, CreatedDelivery(), [Timeout.InfiniteTimeSpan], shutdown.Token);
+        await shutdown.CancelAsync();
+        await processing.WaitAsync(TimeSpan.FromSeconds(5));
+
+        channel.VerifyNoOtherCalls();
+    }
+
+    private void GivenDatabaseIsDown() =>
+        _repository
+            .Setup(r => r.GetByIdAsync(SampleUserId, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException("PostgreSQL is not reachable"));
+
+    private static BasicDeliverEventArgs CreatedDelivery() =>
+        Delivery(EventSamples.Read("subscription.subscription.created.json"));
+
+    private static BasicDeliverEventArgs Delivery(string body) => new(
+        "consumer", 7, false, "subscription.events", "subscription.created",
+        new BasicProperties(), Encoding.UTF8.GetBytes(body));
 }

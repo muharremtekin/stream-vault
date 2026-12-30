@@ -1,3 +1,4 @@
+using System.Text;
 using CatalogService.Application.Commands.UpdateVideoStatus;
 using CatalogService.Domain.Enums;
 using CatalogService.Infrastructure.Messaging;
@@ -8,6 +9,8 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using CatalogService.Infrastructure.Options;
 using Moq;
+using RabbitMQ.Client;
+using RabbitMQ.Client.Events;
 using Xunit;
 
 namespace CatalogService.UnitTests.Messaging;
@@ -124,7 +127,7 @@ public class EncodingResultConsumerTests
         Assert.Equal(15, qualities[1].SegmentCount);
     }
 
-    // An exception here would put the message back in the queue forever.
+    // An exception here would retry a message that can never be applied.
     [Fact]
     public async Task HandleMessage_WhenCommandIsInvalid_ReturnsFalse()
     {
@@ -217,6 +220,74 @@ public class EncodingResultConsumerTests
     }
 
     [Theory]
+    [InlineData("not json")]
+    [InlineData("null")]
+    [InlineData("{\"eventId\":1,\"data\":{}}")]
+    public async Task HandleMessage_WithInvalidJson_DeadLetters(string body)
+    {
+        var channel = new Mock<IChannel>();
+
+        // An endless wait, so the test times out if the message is tried again.
+        await _consumer
+            .ProcessDeliveryAsync(channel.Object, Delivery(body), [Timeout.InfiniteTimeSpan], CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(5));
+
+        channel.Verify(c => c.BasicNackAsync(7, false, false, It.IsAny<CancellationToken>()), Times.Once);
+        channel.VerifyNoOtherCalls();
+        _mediatorMock.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Retry_WhenAlwaysFailing_StopsAfterLimit()
+    {
+        var channel = new Mock<IChannel>();
+        _mediatorMock
+            .Setup(m => m.Send(It.IsAny<UpdateVideoStatusCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException("MongoDB is not reachable"));
+
+        await _consumer.ProcessDeliveryAsync(
+            channel.Object, CompletedDelivery(), [TimeSpan.Zero, TimeSpan.Zero], CancellationToken.None);
+
+        _mediatorMock.Verify(
+            m => m.Send(It.IsAny<UpdateVideoStatusCommand>(), It.IsAny<CancellationToken>()), Times.Exactly(3));
+        channel.Verify(c => c.BasicNackAsync(7, false, false, It.IsAny<CancellationToken>()), Times.Once);
+        channel.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Retry_WhenNextTrySucceeds_Acks()
+    {
+        var channel = new Mock<IChannel>();
+        _mediatorMock
+            .SetupSequence(m => m.Send(It.IsAny<UpdateVideoStatusCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException("MongoDB is not reachable"))
+            .ReturnsAsync(true);
+
+        await _consumer.ProcessDeliveryAsync(
+            channel.Object, CompletedDelivery(), [TimeSpan.Zero], CancellationToken.None);
+
+        channel.Verify(c => c.BasicAckAsync(7, false, It.IsAny<CancellationToken>()), Times.Once);
+        channel.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Retry_WhenShuttingDown_NeitherAcksNorNacks()
+    {
+        var channel = new Mock<IChannel>();
+        using var shutdown = new CancellationTokenSource();
+        _mediatorMock
+            .Setup(m => m.Send(It.IsAny<UpdateVideoStatusCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException("MongoDB is not reachable"));
+
+        var processing = _consumer.ProcessDeliveryAsync(
+            channel.Object, CompletedDelivery(), [Timeout.InfiniteTimeSpan], shutdown.Token);
+        await shutdown.CancelAsync();
+        await processing.WaitAsync(TimeSpan.FromSeconds(5));
+
+        channel.VerifyNoOtherCalls();
+    }
+
+    [Theory]
     [InlineData("encoding.job.completed.json", "completed")]
     [InlineData("encoding.job.failed.json", "failed")]
     public void Parse_EnvelopeSample_Decodes(string sampleName, string status)
@@ -268,6 +339,12 @@ public class EncodingResultConsumerTests
         Assert.Equal(120, message.DurationSeconds);
         Assert.Equal(2800, Assert.Single(message.Outputs).BitrateKbps);
     }
+
+    private static BasicDeliverEventArgs CompletedDelivery() =>
+        Delivery(EventSamples.Read("encoding.job.completed.json"));
+
+    private static BasicDeliverEventArgs Delivery(string body) => new(
+        "consumer", 7, false, "encoding", "job.completed", new BasicProperties(), Encoding.UTF8.GetBytes(body));
 
     private static EncodingResultMessage CreateCompletedMessage() => new()
     {
