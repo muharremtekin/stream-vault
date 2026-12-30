@@ -1,6 +1,8 @@
 #!/bin/sh
 # Fills the search index from the catalog API. Documents are replaced whole, so
 # view_count goes back to 0.
+#
+# JSON is printed with printf: echo in /bin/sh turns \n into a line break on macOS.
 set -e
 
 CATALOG_URL="${CATALOG_URL:-http://localhost:5002}"
@@ -26,15 +28,15 @@ seed_content() {
             break
         }
 
-        items=$(echo "$response" | jq -r '.items // empty')
+        items=$(printf '%s\n' "$response" | jq -r '.items // empty')
 
         if [ -z "$items" ] || [ "$items" = "[]" ] || [ "$items" = "null" ]; then
             break
         fi
 
-        count=$(echo "$items" | jq 'length')
+        count=$(printf '%s\n' "$items" | jq 'length')
 
-        bulk_data=$(echo "$items" | jq -c --arg idx "$INDEX_NAME" --arg ct "$content_type" '.[] |
+        bulk_data=$(printf '%s\n' "$items" | jq -c --arg idx "$INDEX_NAME" --arg ct "$content_type" '.[] |
             {"index": {"_index": $idx, "_id": .id}},
             {
                 id: .id,
@@ -61,14 +63,14 @@ seed_content() {
                 updated_at: (.updatedAt // "2026-01-01T00:00:00Z")
             }')
 
-        echo "${bulk_data}" | curl -sf -X POST "${ES_URL}/_bulk" \
+        printf '%s\n' "${bulk_data}" | curl -sf -X POST "${ES_URL}/_bulk" \
             -H "Content-Type: application/x-ndjson" \
             --data-binary @- > /dev/null
 
         total_indexed=$((total_indexed + count))
         echo "Indexed ${count} ${content_type}(s) from page ${page} (total: ${total_indexed})"
 
-        total_pages=$(echo "$response" | jq -r '.totalPages // 1')
+        total_pages=$(printf '%s\n' "$response" | jq -r '.totalPages // 1')
         if [ "$page" -ge "$total_pages" ]; then
             break
         fi

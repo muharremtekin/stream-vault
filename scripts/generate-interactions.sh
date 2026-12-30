@@ -28,7 +28,9 @@ echo ""
 
 # ─── Step 1: Login to get tokens and user IDs ───
 
-declare -A USER_IDS
+# Plain variables: the bash 3.2 of macOS has no associative arrays.
+USER1= USER2= USER3= USER4=
+USER_COUNT=0
 USERS=("premium@streamvault.com" "standard@streamvault.com" "basic@streamvault.com" "free@streamvault.com")
 : "${SEED_DEMO_PASSWORD:?set SEED_DEMO_PASSWORD in the environment or in .env}"
 
@@ -50,11 +52,17 @@ for email in "${USERS[@]}"; do
     continue
   fi
 
-  USER_IDS["$email"]="$user_id"
+  case $email in
+    premium@*) USER1=$user_id ;;
+    standard@*) USER2=$user_id ;;
+    basic@*) USER3=$user_id ;;
+    free@*) USER4=$user_id ;;
+  esac
+  USER_COUNT=$((USER_COUNT + 1))
   echo "   $email -> $user_id"
 done
 
-if [ ${#USER_IDS[@]} -eq 0 ]; then
+if [ "$USER_COUNT" -eq 0 ]; then
   echo "ERROR: No users found. Make sure the user service is running with seed data."
   exit 1
 fi
@@ -131,7 +139,6 @@ add_interaction() {
 
 # ── User 1 (premium): Sci-fi lover ──
 # Watches and rates sci-fi highly: Interstellar, Inception, The Matrix
-USER1="${USER_IDS[premium@streamvault.com]}"
 if [ -n "$USER1" ]; then
   echo "   User 1 (premium): Sci-fi enthusiast"
   for i in "${!ALL_IDS[@]}"; do
@@ -162,7 +169,6 @@ if [ -n "$USER1" ]; then
 fi
 
 # ── User 2 (standard): Crime/drama fan ──
-USER2="${USER_IDS[standard@streamvault.com]}"
 if [ -n "$USER2" ]; then
   echo "   User 2 (standard): Crime/drama fan"
   for i in "${!ALL_IDS[@]}"; do
@@ -194,7 +200,6 @@ if [ -n "$USER2" ]; then
 fi
 
 # ── User 3 (basic): Mixed viewer ──
-USER3="${USER_IDS[basic@streamvault.com]}"
 if [ -n "$USER3" ]; then
   echo "   User 3 (basic): Mixed viewer"
   for i in "${!ALL_IDS[@]}"; do
@@ -235,7 +240,6 @@ if [ -n "$USER3" ]; then
 fi
 
 # ── User 4 (free): New user — cold start test ──
-USER4="${USER_IDS[free@streamvault.com]}"
 if [ -n "$USER4" ]; then
   echo "   User 4 (free): New user (cold start)"
   for i in "${!ALL_IDS[@]}"; do
@@ -339,10 +343,10 @@ echo ""
 echo "=== Generation complete ==="
 echo ""
 echo "Summary:"
-echo "  Users with interactions: ${#USER_IDS[@]}"
+echo "  Users with interactions: $USER_COUNT"
 echo "  Content items: ${#ALL_IDS[@]}"
 echo "  Total interactions: $TOTAL"
 echo ""
 echo "Test recommendations:"
-echo "  curl -s http://localhost:5006/api/recommendations -H 'X-User-Id: ${USER_IDS[premium@streamvault.com]:-<user-id>}' | jq"
-echo "  curl -s http://localhost:5006/api/recommendations/home -H 'X-User-Id: ${USER_IDS[premium@streamvault.com]:-<user-id>}' | jq"
+echo "  curl -s http://localhost:5006/api/recommendations -H 'X-User-Id: ${USER1:-<user-id>}' | jq"
+echo "  curl -s http://localhost:5006/api/recommendations/home -H 'X-User-Id: ${USER1:-<user-id>}' | jq"
