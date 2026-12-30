@@ -40,7 +40,7 @@ public class RateContentHandler : IRequestHandler<RateContentCommand, ContentRat
             var payload = JsonSerializer.Serialize(new
             {
                 eventId = Guid.NewGuid().ToString(),
-                eventType = "content.rated",
+                eventType = "user.content.rated",
                 timestamp = DateTime.UtcNow.ToString("O"),
                 source = "user-service",
                 correlationId = Guid.NewGuid().ToString(),
