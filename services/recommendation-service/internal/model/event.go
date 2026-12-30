@@ -14,7 +14,7 @@ type Event struct {
 
 // ContentEventData carries content fields from catalog events.
 type ContentEventData struct {
-	ID            string   `json:"id"`
+	ID            string   `json:"contentId"`
 	Title         string   `json:"title"`
 	ContentType   string   `json:"contentType"`
 	Genres        []string `json:"genres"`
