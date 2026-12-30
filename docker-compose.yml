@@ -575,8 +575,6 @@ services:
       BADGER_EPHEMERAL: "true"
       BADGER_DIRECTORY_VALUE: /badger/data
       BADGER_DIRECTORY_KEY: /badger/key
-    volumes:
-      - ./observability/jaeger/jaeger-config.yml:/etc/jaeger/config.yml:ro
     healthcheck:
       test: ["CMD-SHELL", "wget --spider --quiet http://localhost:16686/ || exit 1"]
       interval: 10s

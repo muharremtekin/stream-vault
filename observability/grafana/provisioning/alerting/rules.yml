@@ -1,5 +1,7 @@
 apiVersion: 1
 
+# Grafana treats NaN as a firing value. "> 0" drops the NaN that a query returns
+# without traffic, so that the rule has no data and stays normal.
 groups:
   - orgId: 1
     name: StreamVault Alerts
@@ -8,7 +10,7 @@ groups:
     rules:
       - uid: streamvault-high-error-rate
         title: High Error Rate (>5%)
-        condition: C
+        condition: D
         data:
           - refId: A
             relativeTimeRange:
@@ -16,10 +18,8 @@ groups:
               to: 0
             datasourceUid: prometheus
             model:
-              expr: sum(rate(http_request_errors_total[5m]))
-              instant: false
-              intervalMs: 15000
-              maxDataPoints: 43200
+              expr: sum(rate(http_requests_total{status=~"5.."}[5m])) or vector(0)
+              instant: true
               refId: A
           - refId: B
             relativeTimeRange:
@@ -27,42 +27,32 @@ groups:
               to: 0
             datasourceUid: prometheus
             model:
-              expr: sum(rate(http_requests_total[5m]))
-              instant: false
-              intervalMs: 15000
-              maxDataPoints: 43200
+              expr: sum(rate(http_requests_total[5m])) > 0
+              instant: true
               refId: B
           - refId: C
-            relativeTimeRange:
-              from: 0
-              to: 0
-            datasourceUid: "-100"
+            datasourceUid: __expr__
             model:
+              type: math
+              expression: $A / $B * 100
+              refId: C
+          - refId: D
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: C
               conditions:
                 - evaluator:
+                    type: gt
                     params:
                       - 5
-                    type: gt
-                  operator:
-                    type: and
-                  query:
-                    params:
-                      - C
-                  reducer:
-                    params: []
-                    type: last
-              datasource:
-                type: __expr__
-                uid: "-100"
-              expression: ($A / $B) * 100
-              type: math
-              refId: C
+              refId: D
         for: 5m
         noDataState: OK
         execErrState: Error
         annotations:
           summary: "Overall error rate has exceeded 5% for 5 minutes"
-          description: "Current error rate: {{ $values.C }}%"
+          description: 'Current error rate: {{ printf "%.1f" $values.C.Value }}%'
         labels:
           severity: critical
 
@@ -76,38 +66,29 @@ groups:
               to: 0
             datasourceUid: prometheus
             model:
-              expr: histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket[5m])))
-              instant: false
-              intervalMs: 15000
-              maxDataPoints: 43200
+              # Per job, because .NET services have other buckets. A WebSocket
+              # request lasts as long as its connection, and an upload as long
+              # as the file needs.
+              expr: histogram_quantile(0.99, sum by (job, le) (rate(http_request_duration_seconds_bucket{path!~"/ws/.*|/api/stream/upload"}[5m]))) > 0
+              instant: true
               refId: A
           - refId: B
-            relativeTimeRange:
-              from: 0
-              to: 0
-            datasourceUid: "-100"
+            datasourceUid: __expr__
             model:
-              type: classic_conditions
-              refId: B
+              type: threshold
+              expression: A
               conditions:
                 - evaluator:
+                    type: gt
                     params:
                       - 2
-                    type: gt
-                  operator:
-                    type: and
-                  query:
-                    params:
-                      - A
-                  reducer:
-                    type: last
-                    params: []
+              refId: B
         for: 5m
         noDataState: OK
         execErrState: Error
         annotations:
-          summary: "P99 latency has exceeded 2 seconds for 5 minutes"
-          description: "Current P99 latency: {{ $values.A }}s"
+          summary: "P99 latency of {{ $labels.job }} has exceeded 2 seconds for 5 minutes"
+          description: 'Current P99 latency: {{ printf "%.2f" $values.A.Value }}s'
         labels:
           severity: warning
 
@@ -121,37 +102,25 @@ groups:
               to: 0
             datasourceUid: prometheus
             model:
-              expr: "min_over_time(up{job=~\"gateway|user-service|catalog-service|streaming-service|encoding-service|search-service|recommendation-service|subscription-service|notification-service\"}[5m])"
-              instant: false
-              intervalMs: 15000
-              maxDataPoints: 43200
+              expr: up{job=~"gateway|user-service|catalog-service|streaming-service|encoding-service|search-service|recommendation-service|subscription-service|notification-service"}
+              instant: true
               refId: A
           - refId: B
-            relativeTimeRange:
-              from: 0
-              to: 0
-            datasourceUid: "-100"
+            datasourceUid: __expr__
             model:
-              type: classic_conditions
-              refId: B
+              type: threshold
+              expression: A
               conditions:
                 - evaluator:
+                    type: lt
                     params:
                       - 1
-                    type: lt
-                  operator:
-                    type: and
-                  query:
-                    params:
-                      - A
-                  reducer:
-                    type: last
-                    params: []
+              refId: B
         for: 1m
         noDataState: Alerting
         execErrState: Error
         annotations:
-          summary: "A StreamVault service is unreachable"
-          description: "Service {{ $labels.job }} on {{ $labels.instance }} is down"
+          summary: "{{ with $labels.job }}{{ . }} is unreachable{{ else }}Prometheus has no data about the services{{ end }}"
+          description: "{{ with $labels.instance }}Prometheus could not scrape {{ . }}{{ end }}"
         labels:
           severity: critical

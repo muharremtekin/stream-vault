@@ -101,7 +101,7 @@
       "datasource": { "type": "prometheus", "uid": "" },
       "targets": [
         {
-          "expr": "sum(rate(http_request_errors_total{job=\"gateway\"}[5m])) / sum(rate(http_requests_total{job=\"gateway\"}[5m])) * 100",
+          "expr": "(sum(rate(http_requests_total{job=\"gateway\", status=~\"5..\"}[5m])) or vector(0)) / sum(rate(http_requests_total{job=\"gateway\"}[5m])) * 100",
           "legendFormat": "",
           "refId": "A"
         }
@@ -261,22 +261,13 @@
       "targets": [
         {
           "expr": "gateway_circuit_breaker_state",
-          "legendFormat": "{{ service }} ({{ state }})",
+          "legendFormat": "{{ exported_service }}",
           "refId": "A"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "color": { "mode": "thresholds" },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              { "value": null, "color": "transparent" },
-              { "value": 0.5, "color": "green" },
-              { "value": 1, "color": "yellow" },
-              { "value": 2, "color": "red" }
-            ]
-          },
+          "color": { "mode": "palette-classic" },
           "mappings": [
             {
               "type": "value",

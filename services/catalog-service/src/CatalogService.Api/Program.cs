@@ -133,8 +133,9 @@ var app = builder.Build();
 
 app.UseCorrelationId();
 app.UseSerilogRequestLogging();
-app.UseExceptionHandling();
+// Before exception handling, otherwise its error responses are counted as 200
 app.UseHttpMetrics();
+app.UseExceptionHandling();
 
 if (app.Environment.IsDevelopment())
 {

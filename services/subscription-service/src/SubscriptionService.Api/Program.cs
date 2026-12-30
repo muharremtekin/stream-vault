@@ -182,8 +182,9 @@ if (app.Environment.IsDevelopment())
 
 app.UseCorrelationId();
 app.UseSerilogRequestLogging();
-app.UseExceptionHandling();
+// Before exception handling, otherwise its error responses are counted as 200
 app.UseHttpMetrics();
+app.UseExceptionHandling();
 
 app.MapControllers();
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });

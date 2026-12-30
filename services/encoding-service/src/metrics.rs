@@ -2,8 +2,8 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use lazy_static::lazy_static;
 use prometheus::{
-    register_gauge, register_histogram_vec, register_int_counter_vec, register_int_gauge,
-    Encoder, Gauge, HistogramVec, IntCounterVec, IntGauge, TextEncoder,
+    register_histogram_vec, register_int_counter_vec, register_int_gauge,
+    Encoder, HistogramVec, IntCounterVec, IntGauge, TextEncoder,
 };
 
 lazy_static! {
@@ -45,14 +45,6 @@ lazy_static! {
     pub static ref ENCODING_ACTIVE_JOBS: IntGauge =
         register_int_gauge!("encoding_active_jobs", "Number of currently processing encoding jobs.")
             .unwrap();
-    pub static ref ENCODING_QUEUE_DEPTH: IntGauge =
-        register_int_gauge!("encoding_queue_depth", "Number of jobs waiting in the encoding queue.")
-            .unwrap();
-    pub static ref ENCODING_FFMPEG_CPU_USAGE: Gauge = register_gauge!(
-        "encoding_ffmpeg_cpu_usage",
-        "Current FFmpeg CPU usage percentage."
-    )
-    .unwrap();
 }
 
 /// Axum handler that returns Prometheus metrics in text format.

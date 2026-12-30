@@ -87,6 +87,7 @@ func (r *Resilience) initService(name string) {
 		},
 	}
 	r.breakers[name] = gobreaker.NewCircuitBreaker[struct{}](cbSettings)
+	metrics.GatewayCircuitBreakerState.WithLabelValues(name).Set(0)
 
 	// Bulkhead
 	maxConcurrent := r.cfg.DefaultMaxConcurrent

@@ -93,12 +93,6 @@ var (
 			Help: "Total search cache misses.",
 		},
 	)
-	SearchIndexDocumentCount = prometheus.NewGauge(
-		prometheus.GaugeOpts{
-			Name: "search_index_document_count",
-			Help: "Number of documents in the search index.",
-		},
-	)
 )
 
 func init() {
@@ -113,7 +107,6 @@ func init() {
 		SearchResultsCount,
 		SearchCacheHitsTotal,
 		SearchCacheMissesTotal,
-		SearchIndexDocumentCount,
 	)
 }
 
