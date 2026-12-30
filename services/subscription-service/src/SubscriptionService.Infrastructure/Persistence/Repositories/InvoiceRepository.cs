@@ -68,7 +68,7 @@ public class InvoiceRepository : IInvoiceRepository
         if (_context.Database.IsRelational())
         {
             var nextValue = await _context.Database
-                .SqlQuery<long>($"SELECT nextval('invoice_numbers')")
+                .SqlQuery<long>($"SELECT nextval('invoice_numbers') AS \"Value\"")
                 .SingleAsync(cancellationToken);
 
             return FormatInvoiceNumber(today, nextValue);

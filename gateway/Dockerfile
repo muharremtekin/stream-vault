@@ -28,7 +28,7 @@ RUN addgroup -S gateway && adduser -S gateway -G gateway
 WORKDIR /app
 
 COPY --from=builder /build/gateway .
-COPY --from=builder /build/config.yaml* ./
+COPY --from=builder /build/config.yaml ./
 
 RUN chown -R gateway:gateway /app
 

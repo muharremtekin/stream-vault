@@ -3,14 +3,43 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+)
+
+const (
+	repoConfigPath = "../../config.yaml"
+	testSecret     = "test-secret-that-is-at-least-32-bytes"
 )
 
 func TestLoadOverridesStaticServiceURLsFromEnvironment(t *testing.T) {
 	configPath := filepath.Join(t.TempDir(), "config.yaml")
 	configContents := []byte(`
 jwt:
-  secret: test-secret
+  secret: test-secret-that-is-at-least-32-bytes
+  issuer: streamvault
+server:
+  port: 8080
+  read_timeout: 15s
+  write_timeout: 15s
+ratelimit:
+  requests_per_second: 100
+  burst: 200
+  redis_url: redis://localhost:6379/0
+consul:
+  health_check_interval: 10s
+resilience:
+  circuit_breaker:
+    failure_threshold: 5
+    success_threshold: 3
+    timeout: 30s
+  retry:
+    max_retries: 3
+    initial_backoff: 100ms
+    max_backoff: 2s
+    multiplier: 2.0
+  default_timeout: 5s
+  default_max_concurrent: 30
 services:
   user-service:
     url: http://user-service:8080
@@ -41,5 +70,78 @@ services:
 		if actualURL := cfg.Services[serviceName].URL; actualURL != expectedURL {
 			t.Errorf("%s URL = %q, want %q", serviceName, actualURL, expectedURL)
 		}
+	}
+}
+
+func TestLoad_WithMissingConfigFile_ReturnsError(t *testing.T) {
+	t.Setenv("GATEWAY_JWT_SECRET", testSecret)
+	t.Chdir(t.TempDir())
+
+	_, err := Load("")
+	if err == nil || !strings.Contains(err.Error(), "reading config file") {
+		t.Fatalf("Load error = %v, want a config file error", err)
+	}
+}
+
+func TestLoad_WithShortJWTSecret_ReturnsError(t *testing.T) {
+	t.Setenv("GATEWAY_JWT_SECRET", testSecret[:31])
+
+	_, err := Load(repoConfigPath)
+	if err == nil || !strings.Contains(err.Error(), "jwt.secret") {
+		t.Fatalf("Load error = %v, want a jwt.secret error", err)
+	}
+}
+
+func TestLoad_WithEveryServiceURLOverride_UsesEnvironment(t *testing.T) {
+	t.Setenv("GATEWAY_JWT_SECRET", testSecret)
+	overrides := map[string]string{
+		"user-service":           "GATEWAY_USER_SERVICE_URL",
+		"catalog-service":        "GATEWAY_CATALOG_SERVICE_URL",
+		"streaming-service":      "GATEWAY_STREAMING_SERVICE_URL",
+		"encoding-service":       "GATEWAY_ENCODING_SERVICE_URL",
+		"search-service":         "GATEWAY_SEARCH_SERVICE_URL",
+		"recommendation-service": "GATEWAY_RECOMMENDATION_SERVICE_URL",
+		"subscription-service":   "GATEWAY_SUBSCRIPTION_SERVICE_URL",
+		"notification-service":   "GATEWAY_NOTIFICATION_SERVICE_URL",
+	}
+	for serviceName, environmentVariable := range overrides {
+		t.Setenv(environmentVariable, "http://"+serviceName+":18080")
+	}
+
+	cfg, err := Load(repoConfigPath)
+	if err != nil {
+		t.Fatalf("Load returned error: %v", err)
+	}
+
+	if len(cfg.Services) != len(overrides) {
+		t.Fatalf("service count = %d, want %d", len(cfg.Services), len(overrides))
+	}
+	for serviceName := range overrides {
+		service := cfg.Services[serviceName]
+		if want := "http://" + serviceName + ":18080"; service.URL != want {
+			t.Errorf("%s URL = %q, want %q", serviceName, service.URL, want)
+		}
+		if service.HealthPath == "" {
+			t.Errorf("%s health path was lost by the URL override", serviceName)
+		}
+	}
+}
+
+func TestLoad_WithRepoConfigAndSecretEnv_Succeeds(t *testing.T) {
+	t.Setenv("GATEWAY_JWT_SECRET", testSecret)
+
+	cfg, err := Load(repoConfigPath)
+	if err != nil {
+		t.Fatalf("Load returned error: %v", err)
+	}
+
+	if cfg.JWT.Issuer != "streamvault" {
+		t.Errorf("jwt.issuer = %q, want %q", cfg.JWT.Issuer, "streamvault")
+	}
+	if cfg.OTel.Enabled {
+		t.Error("otel.enabled = true, want false")
+	}
+	if cfg.OTel.Endpoint != "localhost:4317" {
+		t.Errorf("otel.endpoint = %q, want %q", cfg.OTel.Endpoint, "localhost:4317")
 	}
 }

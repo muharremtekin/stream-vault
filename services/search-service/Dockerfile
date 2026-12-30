@@ -28,7 +28,7 @@ RUN addgroup -S search && adduser -S search -G search
 WORKDIR /app
 
 COPY --from=builder /build/search .
-COPY --from=builder /build/config.yaml* ./
+COPY --from=builder /build/config.yaml ./
 
 RUN chown -R search:search /app
 

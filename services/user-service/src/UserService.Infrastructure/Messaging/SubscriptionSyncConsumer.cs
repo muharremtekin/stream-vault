@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -9,6 +8,8 @@ using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 using UserService.Application.Interfaces;
 using UserService.Domain.Enums;
+using Microsoft.Extensions.Options;
+using UserService.Infrastructure.Options;
 
 namespace UserService.Infrastructure.Messaging;
 
@@ -23,12 +24,11 @@ public class SubscriptionSyncConsumer : BackgroundService
     public SubscriptionSyncConsumer(
         IServiceScopeFactory scopeFactory,
         ILogger<SubscriptionSyncConsumer> logger,
-        IConfiguration configuration)
+        IOptions<RabbitMqOptions> rabbitMqOptions)
     {
         _scopeFactory = scopeFactory;
         _logger = logger;
-        _connectionString = configuration["RabbitMQ:ConnectionString"]
-            ?? "amqp://guest:guest@localhost:5672/";
+        _connectionString = rabbitMqOptions.Value.ConnectionString;
         _queueName = "user.subscription-sync";
     }
 

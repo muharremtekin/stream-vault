@@ -63,33 +63,11 @@ type LoggingConfig struct {
 }
 
 // Load reads configuration from config.yaml and environment variables.
+// The file is required and is the only source of default values.
 // Environment variables are prefixed with RECOMMENDATION_ and use underscores
 // as separators (e.g., RECOMMENDATION_SERVER_HTTP_PORT=5006).
 func Load(configPath string) (*Config, error) {
 	v := viper.New()
-
-	v.SetDefault("server.http_port", 5006)
-	v.SetDefault("server.grpc_port", 50054)
-	v.SetDefault("server.read_timeout", 30*time.Second)
-	v.SetDefault("server.write_timeout", 30*time.Second)
-	v.SetDefault("consul.address", "localhost:8500")
-	v.SetDefault("consul.health_check_interval", 10*time.Second)
-	v.SetDefault("postgres.url", "postgres://streamvault:password@localhost:5432/streamvault_recommendations")
-	v.SetDefault("postgres.max_conns", 10)
-	v.SetDefault("postgres.min_conns", 2)
-	v.SetDefault("postgres.run_migrations", true)
-	v.SetDefault("redis.url", "redis://localhost:6379/4")
-	v.SetDefault("rabbitmq.url", "amqp://localhost:5672/")
-	v.SetDefault("rabbitmq.catalog_queue", "recommendation.catalog")
-	v.SetDefault("rabbitmq.watch_queue", "recommendation.watch")
-	v.SetDefault("rabbitmq.ratings_queue", "recommendation.ratings")
-	v.SetDefault("rabbitmq.prefetch", 10)
-	v.SetDefault("logging.level", "info")
-	v.SetDefault("logging.format", "json")
-	v.SetDefault("otel.enabled", true)
-	v.SetDefault("otel.endpoint", "jaeger:4317")
-	v.SetDefault("otel.service_name", "recommendation-service")
-	v.SetDefault("otel.insecure", true)
 
 	if configPath != "" {
 		v.SetConfigFile(configPath)
@@ -101,9 +79,7 @@ func Load(configPath string) (*Config, error) {
 	}
 
 	if err := v.ReadInConfig(); err != nil {
-		if _, ok := err.(viper.ConfigFileNotFoundError); !ok {
-			return nil, fmt.Errorf("reading config file: %w", err)
-		}
+		return nil, fmt.Errorf("reading config file: %w", err)
 	}
 
 	v.SetEnvPrefix("RECOMMENDATION")
@@ -134,6 +110,9 @@ func validate(cfg *Config) error {
 	}
 	if cfg.Redis.URL == "" {
 		return fmt.Errorf("redis.url must not be empty")
+	}
+	if cfg.RabbitMQ.URL == "" {
+		return fmt.Errorf("rabbitmq.url must not be empty")
 	}
 	return nil
 }

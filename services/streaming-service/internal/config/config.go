@@ -56,13 +56,13 @@ type RedisConfig struct {
 }
 
 type RabbitMQConfig struct {
-	URL              string `mapstructure:"url"`
-	Exchange         string `mapstructure:"exchange"`
+	URL               string `mapstructure:"url"`
+	Exchange          string `mapstructure:"exchange"`
 	PublishRoutingKey string `mapstructure:"publish_routing_key"`
-	ResultQueue      string `mapstructure:"result_queue"`
-	Prefetch         int    `mapstructure:"prefetch"`
-	WatchExchange    string `mapstructure:"watch_events_exchange"`
-	WatchRoutingKey  string `mapstructure:"watch_events_routing_key"`
+	ResultQueue       string `mapstructure:"result_queue"`
+	Prefetch          int    `mapstructure:"prefetch"`
+	WatchExchange     string `mapstructure:"watch_events_exchange"`
+	WatchRoutingKey   string `mapstructure:"watch_events_routing_key"`
 }
 
 type UploadConfig struct {
@@ -75,40 +75,12 @@ type LoggingConfig struct {
 	Format string `mapstructure:"format"`
 }
 
+// Load reads configuration from config.yaml and environment variables.
+// The file is required and is the only place defaults live. Environment
+// variables are prefixed with STREAMING_ and use underscores as separators
+// (e.g., STREAMING_SERVER_HTTP_PORT=5003).
 func Load(configPath string) (*Config, error) {
 	v := viper.New()
-
-	v.SetDefault("server.http_port", 5003)
-	v.SetDefault("server.grpc_port", 50051)
-	v.SetDefault("server.read_timeout", 30*time.Second)
-	v.SetDefault("server.write_timeout", 60*time.Second)
-	v.SetDefault("consul.address", "localhost:8500")
-	v.SetDefault("consul.health_check_interval", 10*time.Second)
-	v.SetDefault("minio.endpoint", "localhost:9000")
-	v.SetDefault("minio.access_key", "")
-	v.SetDefault("minio.secret_key", "")
-	v.SetDefault("minio.use_ssl", false)
-	v.SetDefault("minio.raw_bucket", "streamvault-raw")
-	v.SetDefault("minio.encoded_bucket", "streamvault-encoded")
-	v.SetDefault("minio.thumbnails_bucket", "streamvault-thumbnails")
-	v.SetDefault("redis.url", "redis://localhost:6379/0")
-	v.SetDefault("redis.progress_ttl", 2160*time.Hour)
-	v.SetDefault("redis.concurrent_ttl", 5*time.Minute)
-	v.SetDefault("rabbitmq.url", "amqp://localhost:5672/")
-	v.SetDefault("rabbitmq.exchange", "encoding")
-	v.SetDefault("rabbitmq.publish_routing_key", "job.new")
-	v.SetDefault("rabbitmq.result_queue", "encoding.results.streaming")
-	v.SetDefault("rabbitmq.prefetch", 5)
-	v.SetDefault("rabbitmq.watch_events_exchange", "watch.events")
-	v.SetDefault("rabbitmq.watch_events_routing_key", "watch.completed")
-	v.SetDefault("upload.max_file_size", 10737418240)
-	v.SetDefault("upload.allowed_types", []string{"video/mp4", "video/quicktime", "video/x-msvideo", "video/x-matroska"})
-	v.SetDefault("logging.level", "info")
-	v.SetDefault("logging.format", "json")
-	v.SetDefault("otel.enabled", true)
-	v.SetDefault("otel.endpoint", "jaeger:4317")
-	v.SetDefault("otel.service_name", "streaming-service")
-	v.SetDefault("otel.insecure", true)
 
 	if configPath != "" {
 		v.SetConfigFile(configPath)
@@ -120,9 +92,7 @@ func Load(configPath string) (*Config, error) {
 	}
 
 	if err := v.ReadInConfig(); err != nil {
-		if _, ok := err.(viper.ConfigFileNotFoundError); !ok {
-			return nil, fmt.Errorf("reading config file: %w", err)
-		}
+		return nil, fmt.Errorf("reading config file: %w", err)
 	}
 
 	v.SetEnvPrefix("STREAMING")
@@ -153,6 +123,15 @@ func validate(cfg *Config) error {
 	}
 	if cfg.Redis.URL == "" {
 		return fmt.Errorf("redis.url must not be empty")
+	}
+	if cfg.MinIO.AccessKey == "" {
+		return fmt.Errorf("minio.access_key must not be empty (set STREAMING_MINIO_ACCESS_KEY)")
+	}
+	if cfg.MinIO.SecretKey == "" {
+		return fmt.Errorf("minio.secret_key must not be empty (set STREAMING_MINIO_SECRET_KEY)")
+	}
+	if cfg.RabbitMQ.URL == "" {
+		return fmt.Errorf("rabbitmq.url must not be empty")
 	}
 	return nil
 }

@@ -106,9 +106,10 @@ public class UpdateVideoStatusHandlerTests
     }
 
     [Fact]
-    public async Task Handle_InvalidTransition_NotUploadedToReady_ReturnsFalse()
+    public async Task Handle_NotUploadedToReady_SavesStreamingInfo()
     {
         var movie = CreateMovie(VideoStatus.NotUploaded);
+        var streamingInfo = CreateStreamingInfo();
 
         _movieRepositoryMock
             .Setup(r => r.GetByIdAsync(movie.Id, It.IsAny<CancellationToken>()))
@@ -118,15 +119,72 @@ public class UpdateVideoStatusHandlerTests
         {
             ContentId = movie.Id,
             VideoStatus = VideoStatus.Ready,
-            StreamingInfo = CreateStreamingInfo()
+            StreamingInfo = streamingInfo
         };
 
         var result = await _handler.Handle(command, CancellationToken.None);
 
-        Assert.False(result);
+        Assert.True(result);
         _movieRepositoryMock.Verify(
-            r => r.UpdateAsync(It.IsAny<Movie>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+            r => r.UpdateAsync(
+                It.Is<Movie>(m => m.VideoStatus == VideoStatus.Ready && m.StreamingInfo == streamingInfo),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_ReadyToReady_ReturnsTrue()
+    {
+        var movie = CreateMovie(VideoStatus.Ready);
+        movie.StreamingInfo = CreateStreamingInfo();
+        var reEncoded = CreateStreamingInfo();
+
+        _movieRepositoryMock
+            .Setup(r => r.GetByIdAsync(movie.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(movie);
+
+        var command = new UpdateVideoStatusCommand
+        {
+            ContentId = movie.Id,
+            VideoStatus = VideoStatus.Ready,
+            StreamingInfo = reEncoded
+        };
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        Assert.True(result);
+        Assert.Same(reEncoded, movie.StreamingInfo);
+    }
+
+    [Fact]
+    public async Task Handle_EpisodeNotUploadedToReady_SavesStreamingInfo()
+    {
+        var episode = new Episode { EpisodeNumber = 2, Title = "Episode 2" };
+        var season = new Season(seasonNumber: 1, releaseYear: 2024);
+        season.AddEpisode(episode);
+        var series = new Series { Id = "507f1f77bcf86cd799439012", Title = "Test Series" };
+        series.AddSeason(season);
+        var streamingInfo = CreateStreamingInfo();
+
+        _seriesRepositoryMock
+            .Setup(r => r.GetByIdAsync(series.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(series);
+
+        var command = new UpdateVideoStatusCommand
+        {
+            ContentId = $"{series.Id}_s1_e2",
+            VideoStatus = VideoStatus.Ready,
+            StreamingInfo = streamingInfo
+        };
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        Assert.True(result);
+        Assert.Equal(VideoStatus.Ready, episode.VideoStatus);
+        Assert.Same(streamingInfo, episode.StreamingInfo);
+        _seriesRepositoryMock.Verify(
+            r => r.UpdateAsync(series, It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     [Fact]
@@ -187,14 +245,20 @@ public class UpdateVideoStatusHandlerTests
 
     [Theory]
     [InlineData(VideoStatus.NotUploaded, VideoStatus.Uploading)]
+    [InlineData(VideoStatus.NotUploaded, VideoStatus.Ready)]
+    [InlineData(VideoStatus.NotUploaded, VideoStatus.Error)]
     [InlineData(VideoStatus.Uploading, VideoStatus.Queued)]
+    [InlineData(VideoStatus.Uploading, VideoStatus.Ready)]
     [InlineData(VideoStatus.Uploading, VideoStatus.Error)]
     [InlineData(VideoStatus.Queued, VideoStatus.Encoding)]
+    [InlineData(VideoStatus.Queued, VideoStatus.Ready)]
     [InlineData(VideoStatus.Queued, VideoStatus.Error)]
     [InlineData(VideoStatus.Encoding, VideoStatus.Ready)]
     [InlineData(VideoStatus.Encoding, VideoStatus.Error)]
     [InlineData(VideoStatus.Ready, VideoStatus.Uploading)]
+    [InlineData(VideoStatus.Ready, VideoStatus.Error)]
     [InlineData(VideoStatus.Error, VideoStatus.Uploading)]
+    [InlineData(VideoStatus.Error, VideoStatus.Ready)]
     public async Task Handle_AllValidTransitions_ReturnsTrue(VideoStatus from, VideoStatus to)
     {
         var movie = CreateMovie(from);
@@ -219,11 +283,12 @@ public class UpdateVideoStatusHandlerTests
     }
 
     [Theory]
-    [InlineData(VideoStatus.NotUploaded, VideoStatus.Ready)]
+    [InlineData(VideoStatus.NotUploaded, VideoStatus.Queued)]
     [InlineData(VideoStatus.NotUploaded, VideoStatus.Encoding)]
-    [InlineData(VideoStatus.Uploading, VideoStatus.Ready)]
+    [InlineData(VideoStatus.Uploading, VideoStatus.Encoding)]
+    [InlineData(VideoStatus.Encoding, VideoStatus.Uploading)]
     [InlineData(VideoStatus.Ready, VideoStatus.Encoding)]
-    [InlineData(VideoStatus.Queued, VideoStatus.Ready)]
+    [InlineData(VideoStatus.Error, VideoStatus.Queued)]
     public async Task Handle_InvalidTransitions_ReturnsFalse(VideoStatus from, VideoStatus to)
     {
         var movie = CreateMovie(from);

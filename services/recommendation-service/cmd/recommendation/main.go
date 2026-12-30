@@ -70,7 +70,9 @@ func main() {
 				log.Error().Err(err).Msg("error shutting down OTel tracer provider")
 			}
 		}()
-		log.Info().Str("endpoint", cfg.OTel.Endpoint).Msg("OpenTelemetry tracing initialized")
+		if cfg.OTel.Enabled {
+			log.Info().Str("endpoint", cfg.OTel.Endpoint).Msg("OpenTelemetry tracing initialized")
+		}
 	}
 
 	ctx, ctxCancel := context.WithCancel(context.Background())

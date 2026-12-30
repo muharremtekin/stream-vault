@@ -17,9 +17,12 @@ pub fn init_tracer(
         return None;
     }
 
+    // The exporter uses a programmatic endpoint as is, so the signal path is added here.
+    let endpoint = format!("{}/v1/traces", cfg.endpoint.trim_end_matches('/'));
+
     let exporter = match opentelemetry_otlp::SpanExporter::builder()
         .with_http()
-        .with_endpoint(&cfg.endpoint)
+        .with_endpoint(endpoint)
         .build()
     {
         Ok(e) => e,

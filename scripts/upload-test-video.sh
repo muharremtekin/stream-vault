@@ -5,8 +5,14 @@
 # Prerequisites:
 #   - All services running via docker compose (user-service seeds admin on startup)
 #   - Catalog seeded with at least one movie (seed-catalog.sh)
+#   - MINIO_ACCESS_KEY and MINIO_SECRET_KEY set in the environment or in .env
 
 set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/lib-env.sh
+source "$ROOT_DIR/scripts/lib-env.sh"
+load_env_file "${ENV_FILE:-$ROOT_DIR/.env}"
 
 API_URL="${API_URL:-http://localhost:8081}"
 MINIO_URL="${MINIO_URL:-http://localhost:9000}"
@@ -17,15 +23,9 @@ VIDEO_PATH="${VIDEO_PATH:-docs/test-videos/video-5.mp4}"
 POLL_INTERVAL="${POLL_INTERVAL:-10}"
 POLL_TIMEOUT="${POLL_TIMEOUT:-600}"
 
-# MinIO credentials (read from .env if not set)
-if [ -z "${MINIO_ACCESS_KEY:-}" ] || [ -z "${MINIO_SECRET_KEY:-}" ]; then
-  if [ -f .env ]; then
-    MINIO_ACCESS_KEY=$(grep -E '^MINIO_ACCESS_KEY=' .env | cut -d= -f2)
-    MINIO_SECRET_KEY=$(grep -E '^MINIO_SECRET_KEY=' .env | cut -d= -f2)
-  fi
-fi
-MINIO_ACCESS_KEY="${MINIO_ACCESS_KEY:-minioadmin}"
-MINIO_SECRET_KEY="${MINIO_SECRET_KEY:-minioadmin}"
+# MinIO credentials
+MINIO_ACCESS_KEY="${MINIO_ACCESS_KEY:?set MINIO_ACCESS_KEY in the environment or in .env}"
+MINIO_SECRET_KEY="${MINIO_SECRET_KEY:?set MINIO_SECRET_KEY in the environment or in .env}"
 
 PASS=0
 FAIL=0
@@ -205,13 +205,16 @@ fi
 # ── Verify MinIO Outputs ──────────────────────────────────
 section "7.1 — MinIO Output Verification"
 
+# S3 rejects plain user:password, so curl has to sign the requests.
+S3_SIGNATURE="aws:amz:us-east-1:s3"
+
 check_minio_object() {
   local BUCKET=$1
   local KEY=$2
   local LABEL=$3
 
   HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
-    -u "${MINIO_ACCESS_KEY}:${MINIO_SECRET_KEY}" \
+    --aws-sigv4 "$S3_SIGNATURE" -u "${MINIO_ACCESS_KEY}:${MINIO_SECRET_KEY}" \
     "${MINIO_URL}/${BUCKET}/${KEY}" 2>/dev/null)
 
   if [ "$HTTP_CODE" = "200" ]; then
@@ -227,11 +230,13 @@ check_minio_prefix() {
   local PATTERN=$3
   local LABEL=$4
 
+  # The signature covers the query in alphabetical order; older curl does not sort it.
   LIST_RESP=$(curl -s \
-    -u "${MINIO_ACCESS_KEY}:${MINIO_SECRET_KEY}" \
-    "${MINIO_URL}/${BUCKET}?prefix=${PREFIX}&list-type=2" 2>/dev/null)
+    --aws-sigv4 "$S3_SIGNATURE" -u "${MINIO_ACCESS_KEY}:${MINIO_SECRET_KEY}" \
+    "${MINIO_URL}/${BUCKET}?list-type=2&prefix=${PREFIX}" 2>/dev/null)
 
-  MATCH_COUNT=$(echo "$LIST_RESP" | grep -o "$PATTERN" | wc -l)
+  # grep exits 1 when nothing matches; that must be reported below, not end the script.
+  MATCH_COUNT=$(echo "$LIST_RESP" | grep -o "$PATTERN" | wc -l) || true
 
   if [ "$MATCH_COUNT" -gt 0 ]; then
     pass "MinIO: ${LABEL} (${MATCH_COUNT} match(es))"

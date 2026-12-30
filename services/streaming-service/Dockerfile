@@ -28,7 +28,7 @@ RUN addgroup -S streaming && adduser -S streaming -G streaming
 WORKDIR /app
 
 COPY --from=builder /build/streaming .
-COPY --from=builder /build/config.yaml* ./
+COPY --from=builder /build/config.yaml ./
 
 RUN chown -R streaming:streaming /app
 

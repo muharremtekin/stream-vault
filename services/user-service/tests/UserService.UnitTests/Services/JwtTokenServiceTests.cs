@@ -1,9 +1,10 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
 using UserService.Domain.Entities;
 using UserService.Domain.Enums;
+using UserService.Infrastructure.Options;
 using UserService.Infrastructure.Persistence;
 using UserService.Infrastructure.Services;
 using Xunit;
@@ -14,7 +15,6 @@ public class JwtTokenServiceTests : IDisposable
 {
     private readonly UserDbContext _context;
     private readonly JwtTokenService _tokenService;
-    private readonly IConfiguration _configuration;
 
     public JwtTokenServiceTests()
     {
@@ -24,21 +24,17 @@ public class JwtTokenServiceTests : IDisposable
 
         _context = new UserDbContext(options);
 
-        var inMemorySettings = new Dictionary<string, string?>
-        {
-            { "Jwt:Secret", "StreamVault-Test-Secret-Key-Must-Be-At-Least-32-Characters!" },
-            { "Jwt:Issuer", "StreamVault.UserService.Test" },
-            { "Jwt:Audience", "StreamVault.Client.Test" },
-            { "Jwt:ExpiresInMinutes", "60" },
-            { "Jwt:RefreshTokenExpirationDays", "3" }
-        };
-
-        _configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(inMemorySettings)
-            .Build();
-
-        _tokenService = new JwtTokenService(_configuration, _context);
+        _tokenService = new JwtTokenService(CreateOptions(expiresInMinutes: 60), _context);
     }
+
+    private static IOptions<JwtOptions> CreateOptions(int expiresInMinutes) => Options.Create(new JwtOptions
+    {
+        Secret = "StreamVault-Test-Secret-Key-Must-Be-At-Least-32-Characters!",
+        Issuer = "streamvault",
+        Audience = "StreamVault.Client.Test",
+        ExpiresInMinutes = expiresInMinutes,
+        RefreshTokenExpirationDays = 3
+    });
 
     [Fact]
     public void GenerateAccessToken_ShouldReturnValidJwtToken()
@@ -61,9 +57,26 @@ public class JwtTokenServiceTests : IDisposable
         var handler = new JwtSecurityTokenHandler();
         var jwtToken = handler.ReadJwtToken(token);
 
-        Assert.Equal("StreamVault.UserService.Test", jwtToken.Issuer);
+        Assert.Equal("streamvault", jwtToken.Issuer);
         Assert.Contains(jwtToken.Claims, c => c.Type == JwtRegisteredClaimNames.Sub && c.Value == user.Id.ToString());
         Assert.DoesNotContain(jwtToken.Claims, c => c.Type == JwtRegisteredClaimNames.Email);
+    }
+
+    [Fact]
+    public void GenerateAccessToken_Always_IncludesIssuedAt()
+    {
+        var before = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+        var token = _tokenService.GenerateAccessToken(new User
+        {
+            Id = Guid.NewGuid(),
+            Email = "iat@example.com",
+            Role = SubscriptionTier.Free
+        });
+
+        var jwt = new JwtSecurityTokenHandler().ReadJwtToken(token);
+        var issuedAt = Assert.Single(jwt.Claims, c => c.Type == JwtRegisteredClaimNames.Iat);
+        Assert.InRange(long.Parse(issuedAt.Value), before, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
     }
 
     [Fact]
@@ -137,17 +150,7 @@ public class JwtTokenServiceTests : IDisposable
     [Fact]
     public void GenerateAccessToken_WithCustomExpiration_ShouldMatchReportedLifetime()
     {
-        var settings = new Dictionary<string, string?>
-        {
-            { "Jwt:Secret", "StreamVault-Test-Secret-Key-Must-Be-At-Least-32-Characters!" },
-            { "Jwt:Issuer", "StreamVault.UserService.Test" },
-            { "Jwt:Audience", "StreamVault.Client.Test" },
-            { "Jwt:ExpiresInMinutes", "17" }
-        };
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(settings)
-            .Build();
-        var service = new JwtTokenService(configuration, _context);
+        var service = new JwtTokenService(CreateOptions(expiresInMinutes: 17), _context);
         var beforeIssue = DateTime.UtcNow;
 
         var token = service.GenerateAccessToken(new User
@@ -224,7 +227,7 @@ public class JwtTokenServiceTests : IDisposable
         var validationParams = new Microsoft.IdentityModel.Tokens.TokenValidationParameters
         {
             ValidateIssuer = true,
-            ValidIssuer = "StreamVault.UserService.Test",
+            ValidIssuer = "streamvault",
             ValidateAudience = true,
             ValidAudience = "StreamVault.Client.Test",
             ValidateLifetime = true,
@@ -245,17 +248,7 @@ public class JwtTokenServiceTests : IDisposable
     public void GenerateAccessToken_WithExpiredToken_ShouldFailValidation()
     {
         // Arrange — service with 0-minute expiry
-        var expiredSettings = new Dictionary<string, string?>
-        {
-            { "Jwt:Secret", "StreamVault-Test-Secret-Key-Must-Be-At-Least-32-Characters!" },
-            { "Jwt:Issuer", "StreamVault.UserService.Test" },
-            { "Jwt:Audience", "StreamVault.Client.Test" },
-            { "Jwt:ExpiresInMinutes", "0" }
-        };
-        var expiredConfig = new ConfigurationBuilder()
-            .AddInMemoryCollection(expiredSettings)
-            .Build();
-        var expiredService = new JwtTokenService(expiredConfig, _context);
+        var expiredService = new JwtTokenService(CreateOptions(expiresInMinutes: 0), _context);
 
         var user = new User
         {
@@ -273,7 +266,7 @@ public class JwtTokenServiceTests : IDisposable
         var validationParams = new Microsoft.IdentityModel.Tokens.TokenValidationParameters
         {
             ValidateIssuer = true,
-            ValidIssuer = "StreamVault.UserService.Test",
+            ValidIssuer = "streamvault",
             ValidateAudience = true,
             ValidAudience = "StreamVault.Client.Test",
             ValidateLifetime = true,

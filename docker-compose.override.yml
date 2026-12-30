@@ -1,65 +1,119 @@
-version: '3.8'
-
 # Local development overrides
+# Published ports other than gateway and web are bound to 127.0.0.1 only.
 services:
+  # --- Infrastructure ---
+  postgres:
+    ports:
+      - "127.0.0.1:5432:5432"
+
+  mongo:
+    ports:
+      - "127.0.0.1:27017:27017"
+
+  redis:
+    ports:
+      - "127.0.0.1:6379:6379"
+
+  consul:
+    ports:
+      - "127.0.0.1:8500:8500"
+      - "127.0.0.1:8600:8600/udp"
+
+  rabbitmq:
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+
+  minio:
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+
+  elasticsearch:
+    ports:
+      - "127.0.0.1:9200:9200"
+
+  # --- Application Services ---
   gateway:
     environment:
-      - GATEWAY_LOGGING_LEVEL=debug
+      GATEWAY_LOGGING_LEVEL: debug
 
   user-service:
     environment:
-      - ASPNETCORE_ENVIRONMENT=Development
+      ASPNETCORE_ENVIRONMENT: Development
     ports:
-      - "5001:${USER_SERVICE_PORT:-8080}"
+      - "127.0.0.1:5001:8080"
 
   catalog-service:
     environment:
-      - ASPNETCORE_ENVIRONMENT=Development
+      ASPNETCORE_ENVIRONMENT: Development
     ports:
-      - "5002:${CATALOG_SERVICE_PORT:-5100}"
+      - "127.0.0.1:5002:5100"
 
   streaming-service:
     environment:
-      - STREAMING_LOGGING_LEVEL=debug
+      STREAMING_LOGGING_LEVEL: debug
     ports:
-      - "5003:5003"
-      - "50051:50051"
+      - "127.0.0.1:5003:5003"
+      - "127.0.0.1:50051:50051"
 
   encoding-service:
     environment:
-      - ENCODING_LOGGING__LEVEL=debug
-      - ENCODING_LOGGING__FORMAT=pretty
+      ENCODING_LOGGING__LEVEL: debug
+      ENCODING_LOGGING__FORMAT: pretty
     ports:
-      - "5004:5004"
-      - "50052:50052"
+      - "127.0.0.1:5004:5004"
+      - "127.0.0.1:50052:50052"
 
   # --- Phase 3 Services ---
 
   search-service:
     environment:
-      - SEARCH_LOGGING_LEVEL=debug
+      SEARCH_LOGGING_LEVEL: debug
     ports:
-      - "5005:5005"
-      - "50053:50053"
+      - "127.0.0.1:5005:5005"
+      - "127.0.0.1:50053:50053"
 
   recommendation-service:
     environment:
-      - RECOMMENDATION_LOGGING_LEVEL=debug
+      RECOMMENDATION_LOGGING_LEVEL: debug
     ports:
-      - "5006:5006"
-      - "50054:50054"
+      - "127.0.0.1:5006:5006"
+      - "127.0.0.1:50054:50054"
 
   subscription-service:
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
     ports:
-      - "5007:${SUBSCRIPTION_SERVICE_PORT:-5007}"
+      - "127.0.0.1:5007:5007"
 
   notification-service:
     environment:
-      - NOTIFICATION_LOGGING_LEVEL=debug
+      NOTIFICATION_LOGGING_LEVEL: debug
     ports:
-      - "5008:5008"
+      - "127.0.0.1:5008:5008"
 
-  # --- Frontend ---
-  web:
+  # --- Mail ---
+  mailpit:
     ports:
-      - "3001:3001"
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
+
+  # --- Observability ---
+  jaeger:
+    ports:
+      - "127.0.0.1:16686:16686"
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
+
+  prometheus:
+    ports:
+      - "127.0.0.1:9090:9090"
+
+  loki:
+    ports:
+      - "127.0.0.1:3100:3100"
+
+  grafana:
+    ports:
+      - "127.0.0.1:3000:3000"

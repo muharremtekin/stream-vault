@@ -6,14 +6,12 @@ public sealed record ConsulRegistrationSettings(string Name, string Host, int Po
 {
     public string HealthCheckAddress => $"http://{Host}:{Port}/health/ready";
 
-    public static ConsulRegistrationSettings FromConfiguration(
-        IConfiguration configuration,
-        string defaultName,
-        int defaultPort)
+    public static ConsulRegistrationSettings FromConfiguration(IConfiguration configuration)
     {
-        var name = configuration["ServiceRegistration:Name"] ?? defaultName;
-        var host = configuration["Service:Host"] ?? "localhost";
-        var port = configuration.GetValue<int?>("ServiceRegistration:Port") ?? defaultPort;
+        var name = configuration["ServiceRegistration:Name"];
+        var host = configuration["Service:Host"];
+        var port = configuration.GetValue<int?>("ServiceRegistration:Port")
+            ?? throw new InvalidOperationException("ServiceRegistration:Port is required.");
 
         if (string.IsNullOrWhiteSpace(name))
             throw new InvalidOperationException("ServiceRegistration:Name must not be empty.");

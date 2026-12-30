@@ -241,7 +241,7 @@ mod tests {
         use crate::api::routes::encoding_routes;
         use std::sync::Arc;
 
-        let config = crate::config::load().unwrap();
+        let config = crate::config::test_config();
         let app_state = AppState {
             storage: Arc::new(crate::storage::minio::StubStorageClient),
             config,

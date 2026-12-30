@@ -177,13 +177,13 @@ public partial class UpdateVideoStatusHandler : IRequestHandler<UpdateVideoStatu
     {
         return (current, target) switch
         {
+            // An encoding result is accepted from any state: no service publishes the
+            // steps in between, and a redelivered or repeated result must not be refused.
+            (_, VideoStatus.Ready) => true,
+            (_, VideoStatus.Error) => true,
             (VideoStatus.NotUploaded, VideoStatus.Uploading) => true,
             (VideoStatus.Uploading, VideoStatus.Queued) => true,
-            (VideoStatus.Uploading, VideoStatus.Error) => true,
             (VideoStatus.Queued, VideoStatus.Encoding) => true,
-            (VideoStatus.Queued, VideoStatus.Error) => true,
-            (VideoStatus.Encoding, VideoStatus.Ready) => true,
-            (VideoStatus.Encoding, VideoStatus.Error) => true,
             (VideoStatus.Ready, VideoStatus.Uploading) => true,
             (VideoStatus.Error, VideoStatus.Uploading) => true,
             _ => false,

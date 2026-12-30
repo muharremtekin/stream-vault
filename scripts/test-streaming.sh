@@ -41,10 +41,12 @@ section() {
   echo -e "${CYAN}[$1]${NC}"
 }
 
-# Helper: login and return token
+# Helper: log in and store the token in the variable named by the third argument.
+# Not called as $(login_as ...): a subshell would lose the PASS and FAIL counts.
 login_as() {
   local EMAIL=$1
   local LABEL=$2
+  local TOKEN_VAR=$3
 
   local RESP
   RESP=$(curl -s -w "\n%{http_code}" -X POST "${API_URL}/api/auth/login" \
@@ -57,11 +59,11 @@ login_as() {
   BODY=$(echo "$RESP" | sed '$d')
 
   if [ "$STATUS" = "200" ]; then
-    echo "$BODY" | jq -r '.accessToken'
+    printf -v "$TOKEN_VAR" '%s' "$(echo "$BODY" | jq -r '.accessToken')"
     pass "${LABEL} login -> 200"
   else
+    printf -v "$TOKEN_VAR" '%s' ""
     fail "${LABEL} login -> HTTP ${STATUS} (expected 200)"
-    echo ""
   fi
 }
 
@@ -80,11 +82,11 @@ done
 # ── Login Seeded Users ────────────────────────────────────
 section "Setup — Login Seeded Users"
 
-ADMIN_TOKEN=$(login_as "admin@streamvault.com" "Admin")
-FREE_TOKEN=$(login_as "free@streamvault.com" "Free")
-BASIC_TOKEN=$(login_as "basic@streamvault.com" "Basic")
-STANDARD_TOKEN=$(login_as "standard@streamvault.com" "Standard")
-PREMIUM_TOKEN=$(login_as "premium@streamvault.com" "Premium")
+login_as "admin@streamvault.com" "Admin" ADMIN_TOKEN
+login_as "free@streamvault.com" "Free" FREE_TOKEN
+login_as "basic@streamvault.com" "Basic" BASIC_TOKEN
+login_as "standard@streamvault.com" "Standard" STANDARD_TOKEN
+login_as "premium@streamvault.com" "Premium" PREMIUM_TOKEN
 
 if [ -z "$ADMIN_TOKEN" ]; then
   echo "ERROR: Admin login failed. Aborting."
@@ -95,7 +97,7 @@ fi
 if [ -z "$CONTENT_ID" ]; then
   info "CONTENT_ID not set, detecting from catalog..."
   MOVIES_BODY=$(curl -s "${API_URL}/api/catalog/movies")
-  CONTENT_ID=$(echo "$MOVIES_BODY" | jq -r '[.items[] | select(.status == "Ready")] | .[0].id // empty' 2>/dev/null)
+  CONTENT_ID=$(echo "$MOVIES_BODY" | jq -r '[.items[] | select(.videoStatus == "Ready")] | .[0].id // empty' 2>/dev/null)
 
   if [ -z "$CONTENT_ID" ] || [ "$CONTENT_ID" = "null" ]; then
     echo "ERROR: No encoded movies found. Run upload-test-video.sh first."
@@ -204,7 +206,7 @@ else
 fi
 
 # ── 7.2 Variant Playlist ─────────────────────────────────
-VARIANT_PATH=$(echo "$MANIFEST_BODY" | grep -v "^#" | head -1)
+VARIANT_PATH=$(echo "$MANIFEST_BODY" | grep -v "^#" | grep -m1 '\.m3u8') || true
 if [ -n "$VARIANT_PATH" ]; then
   VARIANT_RESP=$(curl -s -w "\n%{http_code}" \
     "${API_URL}${VARIANT_PATH}" \
@@ -227,7 +229,7 @@ if [ -n "$VARIANT_PATH" ]; then
   fi
 
   # Extract first segment URL
-  SEGMENT_PATH=$(echo "$VARIANT_BODY" | grep -v "^#" | head -1)
+  SEGMENT_PATH=$(echo "$VARIANT_BODY" | grep -v "^#" | grep -m1 '\.ts') || true
   if [ -n "$SEGMENT_PATH" ]; then
     VARIANT_DIR=$(dirname "$VARIANT_PATH")
     SEGMENT_URL="${VARIANT_DIR}/${SEGMENT_PATH}"

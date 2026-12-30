@@ -62,7 +62,9 @@ func main() {
 				log.Error().Err(err).Msg("error shutting down OTel tracer provider")
 			}
 		}()
-		log.Info().Str("endpoint", cfg.OTel.Endpoint).Msg("OpenTelemetry tracing initialized")
+		if cfg.OTel.Enabled {
+			log.Info().Str("endpoint", cfg.OTel.Endpoint).Msg("OpenTelemetry tracing initialized")
+		}
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -131,7 +133,7 @@ func main() {
 	go hub.Run()
 
 	// Initialize senders and dispatcher
-	emailSender := dispatcher.NewEmailSender("localhost", 1025)
+	emailSender := dispatcher.NewEmailSender(cfg.SMTP.Host, cfg.SMTP.Port, cfg.SMTP.From)
 	pushSender := dispatcher.NewPushSender()
 	inAppSender := dispatcher.NewInAppSender(hub)
 	dispatch := dispatcher.NewDispatcher(notifStore, prefStore, emailSender, pushSender, inAppSender)

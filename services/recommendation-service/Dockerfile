@@ -23,7 +23,7 @@ RUN addgroup -S recommendation && adduser -S recommendation -G recommendation
 WORKDIR /app
 
 COPY --from=builder /build/recommendation .
-COPY --from=builder /build/config.yaml* ./
+COPY --from=builder /build/config.yaml ./
 
 RUN chown -R recommendation:recommendation /app
 

@@ -17,6 +17,7 @@ type Config struct {
 	RabbitMQ  RabbitMQConfig  `mapstructure:"rabbitmq"`
 	WebSocket WebSocketConfig `mapstructure:"websocket"`
 	JWT       JWTConfig       `mapstructure:"jwt"`
+	SMTP      SMTPConfig      `mapstructure:"smtp"`
 	Logging   LoggingConfig   `mapstructure:"logging"`
 	OTel      OTelConfig      `mapstructure:"otel"`
 }
@@ -32,6 +33,13 @@ type OTelConfig struct {
 type JWTConfig struct {
 	Secret string `mapstructure:"secret"`
 	Issuer string `mapstructure:"issuer"`
+}
+
+// SMTPConfig holds outgoing mail settings.
+type SMTPConfig struct {
+	Host string `mapstructure:"host"`
+	Port int    `mapstructure:"port"`
+	From string `mapstructure:"from"`
 }
 
 type ServerConfig struct {
@@ -72,35 +80,12 @@ type LoggingConfig struct {
 	Format string `mapstructure:"format"`
 }
 
+// Load reads configuration from config.yaml and environment variables.
+// The file is required and is the only source of default values.
+// Environment variables are prefixed with NOTIFICATION_ and use underscores
+// as separators (e.g., NOTIFICATION_SERVER_HTTP_PORT=5008).
 func Load(configPath string) (*Config, error) {
 	v := viper.New()
-
-	v.SetDefault("server.http_port", 5008)
-	v.SetDefault("server.grpc_port", 50055)
-	v.SetDefault("server.read_timeout", 30*time.Second)
-	v.SetDefault("server.write_timeout", 30*time.Second)
-	v.SetDefault("consul.address", "localhost:8500")
-	v.SetDefault("consul.health_check_interval", 10*time.Second)
-	v.SetDefault("mongodb.uri", "mongodb://localhost:27017")
-	v.SetDefault("mongodb.database", "streamvault_notifications")
-	v.SetDefault("rabbitmq.url", "amqp://localhost:5672/")
-	v.SetDefault("rabbitmq.subscription_queue", "notification.subscription")
-	v.SetDefault("rabbitmq.encoding_queue", "notification.encoding")
-	v.SetDefault("rabbitmq.content_queue", "notification.content")
-	v.SetDefault("rabbitmq.prefetch", 10)
-	v.SetDefault("websocket.read_buffer_size", 1024)
-	v.SetDefault("websocket.write_buffer_size", 1024)
-	v.SetDefault("websocket.ping_interval", 30*time.Second)
-	v.SetDefault("websocket.pong_timeout", 10*time.Second)
-	v.SetDefault("websocket.max_connections_per_user", 5)
-	v.SetDefault("jwt.secret", "")
-	v.SetDefault("jwt.issuer", "StreamVault.UserService")
-	v.SetDefault("logging.level", "info")
-	v.SetDefault("logging.format", "json")
-	v.SetDefault("otel.enabled", true)
-	v.SetDefault("otel.endpoint", "jaeger:4317")
-	v.SetDefault("otel.service_name", "notification-service")
-	v.SetDefault("otel.insecure", true)
 
 	if configPath != "" {
 		v.SetConfigFile(configPath)
@@ -112,9 +97,7 @@ func Load(configPath string) (*Config, error) {
 	}
 
 	if err := v.ReadInConfig(); err != nil {
-		if _, ok := err.(viper.ConfigFileNotFoundError); !ok {
-			return nil, fmt.Errorf("reading config file: %w", err)
-		}
+		return nil, fmt.Errorf("reading config file: %w", err)
 	}
 
 	v.SetEnvPrefix("NOTIFICATION")
@@ -145,6 +128,18 @@ func validate(cfg *Config) error {
 	}
 	if cfg.MongoDB.Database == "" {
 		return fmt.Errorf("mongodb.database must not be empty")
+	}
+	if cfg.RabbitMQ.URL == "" {
+		return fmt.Errorf("rabbitmq.url must not be empty")
+	}
+	if cfg.SMTP.Host == "" {
+		return fmt.Errorf("smtp.host must not be empty")
+	}
+	if cfg.SMTP.Port < 1 || cfg.SMTP.Port > 65535 {
+		return fmt.Errorf("smtp.port must be between 1 and 65535, got %d", cfg.SMTP.Port)
+	}
+	if cfg.SMTP.From == "" {
+		return fmt.Errorf("smtp.from must not be empty")
 	}
 	if strings.TrimSpace(cfg.JWT.Secret) == "" {
 		return fmt.Errorf("jwt.secret must not be empty")

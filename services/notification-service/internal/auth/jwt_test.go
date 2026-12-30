@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	testIssuer = "StreamVault.UserService"
+	testIssuer = "streamvault"
 	testSecret = "notification-jwt-test-secret-32-bytes-minimum"
 )
 

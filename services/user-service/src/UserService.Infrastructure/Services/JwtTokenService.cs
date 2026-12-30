@@ -3,10 +3,11 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using UserService.Application.Interfaces;
 using UserService.Domain.Entities;
+using UserService.Infrastructure.Options;
 using UserService.Infrastructure.Persistence;
 
 namespace UserService.Infrastructure.Services;
@@ -16,29 +17,28 @@ public class JwtTokenService : ITokenService
     private readonly UserDbContext _context;
     private readonly JwtSecurityTokenHandler _tokenHandler;
     private readonly SigningCredentials _signingCredentials;
-    private readonly string? _issuer;
-    private readonly string? _audience;
+    private readonly string _issuer;
+    private readonly string _audience;
     private readonly int _expiresInMinutes;
     private readonly int _refreshTokenExpirationDays;
 
     public int AccessTokenExpirationSeconds => checked(_expiresInMinutes * 60);
 
-    public JwtTokenService(IConfiguration configuration, UserDbContext context)
+    public JwtTokenService(IOptions<JwtOptions> jwtOptions, UserDbContext context)
     {
         _context = context;
         _tokenHandler = new JwtSecurityTokenHandler();
 
-        var secret = configuration["Jwt:Secret"]
-            ?? throw new InvalidOperationException("JWT secret is not configured.");
+        var jwt = jwtOptions.Value;
 
         _signingCredentials = new SigningCredentials(
-            new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret)),
+            new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.Secret)),
             SecurityAlgorithms.HmacSha256);
 
-        _issuer = configuration["Jwt:Issuer"];
-        _audience = configuration["Jwt:Audience"];
-        _expiresInMinutes = int.Parse(configuration["Jwt:ExpiresInMinutes"] ?? "60");
-        _refreshTokenExpirationDays = int.Parse(configuration["Jwt:RefreshTokenExpirationDays"] ?? "30");
+        _issuer = jwt.Issuer;
+        _audience = jwt.Audience;
+        _expiresInMinutes = jwt.ExpiresInMinutes;
+        _refreshTokenExpirationDays = jwt.RefreshTokenExpirationDays;
     }
 
     public string GenerateAccessToken(User user)
@@ -47,6 +47,9 @@ public class JwtTokenService : ITokenService
         {
             new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+            new(JwtRegisteredClaimNames.Iat,
+                DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(),
+                ClaimValueTypes.Integer64),
             new("role", user.Role.ToString())
         };
 

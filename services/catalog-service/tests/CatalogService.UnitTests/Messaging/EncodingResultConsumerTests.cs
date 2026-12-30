@@ -2,9 +2,10 @@ using CatalogService.Application.Commands.UpdateVideoStatus;
 using CatalogService.Domain.Enums;
 using CatalogService.Infrastructure.Messaging;
 using MediatR;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using CatalogService.Infrastructure.Options;
 using Moq;
 using Xunit;
 
@@ -33,19 +34,17 @@ public class EncodingResultConsumerTests
         var scopeFactoryMock = new Mock<IServiceScopeFactory>();
         scopeFactoryMock.Setup(f => f.CreateScope()).Returns(scopeMock.Object);
 
-        // Setup configuration with a dummy connection string
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["RabbitMQ:ConnectionString"] = "amqp://guest:guest@localhost:5672/",
-                ["RabbitMQ:QueueName"] = "encoding.results.catalog"
-            })
-            .Build();
+        // Setup options with a dummy connection string
+        var options = Options.Create(new RabbitMqOptions
+        {
+            ConnectionString = "amqp://localhost:5672/%2f",
+            QueueName = "encoding.results.catalog"
+        });
 
         _consumer = new EncodingResultConsumer(
             scopeFactoryMock.Object,
             _loggerMock.Object,
-            config);
+            options);
     }
 
     [Fact]
@@ -57,8 +56,9 @@ public class EncodingResultConsumerTests
             .Setup(m => m.Send(It.IsAny<UpdateVideoStatusCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
-        await _consumer.HandleMessageAsync(message, CancellationToken.None);
+        var handled = await _consumer.HandleMessageAsync(message, CancellationToken.None);
 
+        Assert.True(handled);
         _mediatorMock.Verify(m => m.Send(
             It.Is<UpdateVideoStatusCommand>(cmd =>
                 cmd.ContentId == "movie-123" &&
@@ -144,7 +144,7 @@ public class EncodingResultConsumerTests
     }
 
     [Fact]
-    public async Task HandleMessage_UnknownStatus_DoesNotSendCommand()
+    public async Task HandleMessage_UnknownStatus_ReturnsFalseWithoutCommand()
     {
         var message = new EncodingResultMessage
         {
@@ -156,8 +156,9 @@ public class EncodingResultConsumerTests
             CompletedAt = "2024-06-15T10:30:00Z"
         };
 
-        await _consumer.HandleMessageAsync(message, CancellationToken.None);
+        var handled = await _consumer.HandleMessageAsync(message, CancellationToken.None);
 
+        Assert.False(handled);
         _mediatorMock.Verify(m => m.Send(
             It.IsAny<UpdateVideoStatusCommand>(),
             It.IsAny<CancellationToken>()),
@@ -186,7 +187,7 @@ public class EncodingResultConsumerTests
     }
 
     [Fact]
-    public async Task HandleMessage_MediatorReturnsFalse_DoesNotThrow()
+    public async Task HandleMessage_ContentNotFound_ReturnsFalse()
     {
         var message = CreateCompletedMessage();
 
@@ -194,9 +195,9 @@ public class EncodingResultConsumerTests
             .Setup(m => m.Send(It.IsAny<UpdateVideoStatusCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
 
-        // Should not throw even when mediator returns false (movie not found)
-        await _consumer.HandleMessageAsync(message, CancellationToken.None);
+        var handled = await _consumer.HandleMessageAsync(message, CancellationToken.None);
 
+        Assert.False(handled);
         _mediatorMock.Verify(m => m.Send(
             It.IsAny<UpdateVideoStatusCommand>(),
             It.IsAny<CancellationToken>()),
