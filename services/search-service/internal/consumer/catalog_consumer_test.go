@@ -215,3 +215,16 @@ func TestIncrementViewCount_MissingDocument_SucceedsWithoutCreating(t *testing.T
 		t.Errorf("documents=%d, want 0", len(es.docs))
 	}
 }
+
+func TestWatchEvent_EmptyContentID_DeadLettered(t *testing.T) {
+	ack := &fakeAck{}
+
+	(&WatchConsumer{}).handleMessage(context.Background(), amqp.Delivery{
+		Acknowledger: ack,
+		Body:         []byte(`{"eventType":"streaming.watch.completed","data":{"userId":"u1"}}`),
+	})
+
+	if !ack.nacked || ack.requeued {
+		t.Errorf("nacked=%v requeued=%v", ack.nacked, ack.requeued)
+	}
+}
