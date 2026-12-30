@@ -29,7 +29,7 @@ type ContentEventData struct {
 type WatchEventData struct {
 	UserID        string  `json:"userId"`
 	ContentID     string  `json:"contentId"`
-	CompletionPct float64 `json:"completionPct,omitempty"`
+	CompletionPct float64 `json:"completionPercentage,omitempty"`
 }
 
 // RatingEventData carries user rating data.

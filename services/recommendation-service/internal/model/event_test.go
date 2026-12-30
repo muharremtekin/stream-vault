@@ -52,3 +52,31 @@ func TestContentEventData_CatalogSample_DecodesAllFields(t *testing.T) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
+
+func TestWatchEventData_StreamingSample_ReadsPercentage(t *testing.T) {
+	var got WatchEventData
+	decodeSample(t, "streaming.watch.completed.json", &got)
+
+	want := WatchEventData{
+		UserID:        "0a7d5b0e-3f2c-4c55-8a1f-6c1b2f9e4d77",
+		ContentID:     "65f1c0a2b3d4e5f601234567",
+		CompletionPct: 94.5,
+	}
+	if got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestRatingEventData_UserSample_DecodesAllFields(t *testing.T) {
+	var got RatingEventData
+	decodeSample(t, "user.content.rated.json", &got)
+
+	want := RatingEventData{
+		UserID:    "0a7d5b0e-3f2c-4c55-8a1f-6c1b2f9e4d77",
+		ContentID: "65f1c0a2b3d4e5f601234567",
+		Rating:    4,
+	}
+	if got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
