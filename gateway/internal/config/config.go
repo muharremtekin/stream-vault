@@ -73,6 +73,7 @@ type ConsulConfig struct {
 
 // ServiceEntry represents a single upstream service configuration.
 type ServiceEntry struct {
+	// URL overrides the addresses from Consul when it is set.
 	URL         string `mapstructure:"url"`
 	HealthPath  string `mapstructure:"health_path"`
 	StripPrefix bool   `mapstructure:"strip_prefix"`
@@ -179,11 +180,6 @@ func validate(cfg *Config) error {
 	}
 	if err := validateOrigins(cfg.CORS.AllowedOrigins); err != nil {
 		return err
-	}
-	for name, service := range cfg.Services {
-		if service.URL == "" {
-			return fmt.Errorf("services.%s.url must not be empty", name)
-		}
 	}
 	return validateLimits(cfg)
 }

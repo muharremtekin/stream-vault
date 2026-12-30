@@ -16,8 +16,8 @@ type degradedResponse struct {
 }
 
 // FallbackStrategy maps a service name to an HTTP handler that returns a
-// graceful degradation response when the circuit breaker is open.
-// Services without an entry get a generic 503.
+// graceful degradation response when the circuit breaker is open or Consul lists
+// no healthy instance. Services without an entry get a generic error.
 var fallbackStrategies = map[string]func(w http.ResponseWriter, r *http.Request){
 	// Search down → return empty results so the UI doesn't break.
 	"search-service": func(w http.ResponseWriter, _ *http.Request) {
@@ -62,7 +62,7 @@ var fallbackStrategies = map[string]func(w http.ResponseWriter, r *http.Request)
 
 // ServeFallback writes a graceful degradation response for the given service.
 // Returns true if a fallback was served, false if no strategy exists (caller
-// should write a generic 503).
+// should write a generic error).
 func ServeFallback(w http.ResponseWriter, r *http.Request, service string) bool {
 	fn, ok := fallbackStrategies[service]
 	if !ok {

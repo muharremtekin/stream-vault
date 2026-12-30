@@ -263,16 +263,20 @@ func (rt *Router) resilientHandler(r Route) http.HandlerFunc {
 		defer cancel()
 		req = req.WithContext(ctx)
 
-		// 3. Circuit breaker: wraps the resolve + proxy call.
+		// 3. Resolve outside the circuit breaker. An open breaker would keep the
+		// service away for up to 30s after Consul lists it again.
+		addr, resolveErr := rt.resolver.Resolve(svc)
+		if resolveErr != nil {
+			log.Error().Err(resolveErr).Str("service", svc).Msg("service resolution failed")
+			if !resilience.ServeFallback(w, req, svc) {
+				middleware.WriteErrorResponse(w, http.StatusBadGateway, "service unavailable")
+			}
+			return
+		}
+
+		// 4. Circuit breaker: wraps the proxy call.
 		aborted := false
 		err := rt.resilience.Execute(svc, func() error {
-			addr, resolveErr := rt.resolver.Resolve(svc)
-			if resolveErr != nil {
-				log.Error().Err(resolveErr).Str("service", svc).Msg("service resolution failed")
-				middleware.WriteErrorResponse(w, http.StatusBadGateway, "service unavailable")
-				return fmt.Errorf("resolve %s: %w", svc, resolveErr)
-			}
-
 			proxy, proxyErr := rt.getProxy(r, addr)
 			if proxyErr != nil {
 				log.Error().Err(proxyErr).Str("address", addr).Msg("failed to create reverse proxy")

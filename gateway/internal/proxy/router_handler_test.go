@@ -2,10 +2,12 @@ package proxy
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -169,6 +171,48 @@ func TestResilientHandler_WhenResolveFails_Returns502(t *testing.T) {
 				t.Errorf("body = %q, want the gateway error format", rec.Body.String())
 			}
 		})
+	}
+}
+
+// An open breaker would keep a service away after Consul lists it again.
+func TestResilientHandler_WhenConsulListsNoInstance_KeepsBreakerClosed(t *testing.T) {
+	upstream := startServer(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	host, port, _ := strings.Cut(strings.TrimPrefix(upstream.URL, "http://"), ":")
+	var listed atomic.Bool
+	consul := startServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if listed.Load() {
+			_, _ = fmt.Fprintf(w, `[{"Service": {"Address": %q, "Port": %s}}]`, host, port)
+			return
+		}
+		_, _ = io.WriteString(w, "[]")
+	}))
+	client, err := discovery.NewConsulClient(strings.TrimPrefix(consul.URL, "http://"))
+	if err != nil {
+		t.Fatalf("NewConsulClient: %v", err)
+	}
+	res := resilience.New(config.ResilienceConfig{
+		CircuitBreaker: config.CBConfig{FailureThreshold: 1, SuccessThreshold: 1, Timeout: time.Minute},
+	}, []string{testService, "search-service"})
+	router := NewRouter(DefaultRoutes(), discovery.NewResolver(client, nil),
+		NewUpstreamManager(config.RetryConfig{}), res, time.Minute).Handler()
+
+	get := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		return rec
+	}
+	for range 3 {
+		if rec := get(healthyPath); rec.Code != http.StatusBadGateway {
+			t.Errorf("status without an instance = %d, want 502", rec.Code)
+		}
+	}
+	if rec := get("/api/search"); !strings.Contains(rec.Body.String(), `"degraded"`) {
+		t.Errorf("search without an instance = %d %q, want the degraded answer", rec.Code, rec.Body.String())
+	}
+
+	listed.Store(true)
+	if rec := get(healthyPath); rec.Code != http.StatusOK {
+		t.Errorf("status once Consul lists the service = %d, want 200", rec.Code)
 	}
 }
 

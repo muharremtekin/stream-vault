@@ -161,6 +161,12 @@ func TestLoad_WithRepoConfigAndSecretEnv_Succeeds(t *testing.T) {
 	if cfg.OTel.Endpoint != "localhost:4317" {
 		t.Errorf("otel.endpoint = %q, want %q", cfg.OTel.Endpoint, "localhost:4317")
 	}
+	// A URL here would keep the gateway from asking Consul.
+	for name, service := range cfg.Services {
+		if service.URL != "" {
+			t.Errorf("services.%s.url = %q, want it empty", name, service.URL)
+		}
+	}
 }
 
 func TestLoad_WithOriginListFromEnvironment_SplitsOnComma(t *testing.T) {
