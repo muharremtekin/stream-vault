@@ -58,4 +58,5 @@ func TestSubscriptionData_Sample_Decodes(t *testing.T) {
 	decode("subscription.subscription.created.json", &SubscriptionCreatedData{})
 	decode("subscription.subscription.cancelled.json", &SubscriptionCancelledData{})
 	decode("subscription.plan.changed.json", &PlanChangedData{})
+	decode("subscription.subscription.expired.json", &SubscriptionExpiredData{})
 }

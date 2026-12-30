@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/rs/zerolog/log"
@@ -118,6 +119,8 @@ func (c *SubscriptionConsumer) handleMessage(ctx context.Context, msg amqp.Deliv
 		c.handleSubscriptionCancelled(ctx, msg, payload)
 	case "plan.changed":
 		c.handlePlanChanged(ctx, msg, payload)
+	case "subscription.expired":
+		c.handleSubscriptionExpired(ctx, msg, payload)
 	default:
 		log.Warn().Str("routing_key", routingKey).Msg("unknown subscription event type")
 		msg.Nack(false, false)
@@ -134,8 +137,8 @@ func (c *SubscriptionConsumer) handleSubscriptionCreated(ctx context.Context, ms
 
 	emailBody, _ := c.tmpl.Render("welcome.html", map[string]string{
 		"PlanName":    data.PlanName,
-		"PeriodStart": data.PeriodStart,
-		"PeriodEnd":   data.PeriodEnd,
+		"PeriodStart": formatDate(data.PeriodStart),
+		"PeriodEnd":   formatDate(data.PeriodEnd),
 	})
 
 	_, err := c.dispatcher.Dispatch(ctx, &dispatcher.DispatchRequest{
@@ -171,7 +174,7 @@ func (c *SubscriptionConsumer) handleSubscriptionCancelled(ctx context.Context, 
 		Type:     "subscription.cancelled",
 		Category: "subscription",
 		Title:    "Abonelik İptal Edildi",
-		Body:     fmt.Sprintf("Aboneliğiniz iptal edildi. %s tarihine kadar erişiminiz devam edecektir.", data.PeriodEnd),
+		Body:     fmt.Sprintf("Aboneliğiniz iptal edildi. %s tarihine kadar erişiminiz devam edecektir.", formatDate(data.PeriodEnd)),
 		Icon:     "x-circle",
 		Channels: []string{"email", "inapp"},
 	})
@@ -208,4 +211,40 @@ func (c *SubscriptionConsumer) handlePlanChanged(ctx context.Context, msg amqp.D
 	}
 
 	msg.Ack(false)
+}
+
+func (c *SubscriptionConsumer) handleSubscriptionExpired(ctx context.Context, msg amqp.Delivery, payload []byte) {
+	var data model.SubscriptionExpiredData
+	if err := json.Unmarshal(payload, &data); err != nil {
+		log.Error().Err(err).Msg("failed to unmarshal subscription.expired event")
+		msg.Nack(false, false)
+		return
+	}
+
+	_, err := c.dispatcher.Dispatch(ctx, &dispatcher.DispatchRequest{
+		UserID:   data.UserID,
+		Type:     "subscription.expired",
+		Category: "subscription",
+		Title:    "Abonelik Süresi Doldu",
+		Body:     "Abonelik planınız sona erdi. Hesabınız ücretsiz plana geçirildi.",
+		Icon:     "clock",
+		Channels: []string{"email", "inapp"},
+	})
+	if err != nil {
+		log.Error().Err(err).Str("user_id", data.UserID).Msg("failed to dispatch subscription.expired notification")
+		msg.Nack(false, true)
+		return
+	}
+
+	msg.Ack(false)
+}
+
+// formatDate renders an ISO 8601 timestamp as dd.MM.yyyy and returns any other
+// value unchanged.
+func formatDate(value string) string {
+	parsed, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return value
+	}
+	return parsed.Format("02.01.2006")
 }

@@ -69,6 +69,15 @@ type PlanChangedData struct {
 	ChangedAt      string `json:"changedAt"`
 }
 
+// SubscriptionExpiredData is the payload for subscription.expired events.
+type SubscriptionExpiredData struct {
+	SubscriptionID string `json:"subscriptionId"`
+	UserID         string `json:"userId"`
+	PlanID         string `json:"planId"`
+	PeriodEnd      string `json:"periodEnd"`
+	ExpiredAt      string `json:"expiredAt"`
+}
+
 // Encoding events are snake_case flat records (envelope + data merged).
 
 // EncodingResultEvent is the payload for job.completed and job.failed events.

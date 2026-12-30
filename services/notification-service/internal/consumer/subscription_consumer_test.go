@@ -39,3 +39,31 @@ func TestHandleMessage_SubscriptionLegacyFlat_NotifiesUser(t *testing.T) {
 		t.Fatalf("user = %q, body = %q", userID, body)
 	}
 }
+
+func TestHandleMessage_SubscriptionCancelled_ShowsReadableDate(t *testing.T) {
+	_, body := handleSubscription(t, "subscription.cancelled", sample(t, "subscription.subscription.cancelled.json"))
+
+	if body != "Aboneliğiniz iptal edildi. 29.01.2027 tarihine kadar erişiminiz devam edecektir." {
+		t.Fatalf("body = %q", body)
+	}
+}
+
+func TestHandleMessage_SubscriptionExpired_NotifiesUser(t *testing.T) {
+	userID, body := handleSubscription(t, "subscription.expired", sample(t, "subscription.subscription.expired.json"))
+
+	if userID != testUserID || body != "Abonelik planınız sona erdi. Hesabınız ücretsiz plana geçirildi." {
+		t.Fatalf("user = %q, body = %q", userID, body)
+	}
+}
+
+func TestFormatDate(t *testing.T) {
+	for value, want := range map[string]string{
+		"2027-01-29T10:15:30.1234567Z": "29.01.2027",
+		"2027-01-29T10:15:30+00:00":    "29.01.2027",
+		"not a date":                   "not a date",
+	} {
+		if got := formatDate(value); got != want {
+			t.Errorf("formatDate(%q) = %q, want %q", value, got, want)
+		}
+	}
+}
