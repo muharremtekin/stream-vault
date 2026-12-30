@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using SubscriptionService.Application.Events;
 using SubscriptionService.Application.Interfaces;
 using SubscriptionService.Domain.Entities;
 using SubscriptionService.Domain.Enums;
@@ -302,7 +303,7 @@ public class ChangePlanSaga
         await _outboxRepository.AddAsync(new OutboxMessage
         {
             EventType = "plan.changed",
-            Payload = JsonSerializer.Serialize(planChangedEvent),
+            Payload = EventEnvelope.Serialize("subscription.plan.changed", planChangedEvent),
             CreatedAt = now
         }, cancellationToken);
 
@@ -318,7 +319,7 @@ public class ChangePlanSaga
         await _outboxRepository.AddAsync(new OutboxMessage
         {
             EventType = "subscription.payment.processed",
-            Payload = JsonSerializer.Serialize(paymentEvent),
+            Payload = EventEnvelope.Serialize("subscription.payment.processed", paymentEvent),
             CreatedAt = now
         }, cancellationToken);
 

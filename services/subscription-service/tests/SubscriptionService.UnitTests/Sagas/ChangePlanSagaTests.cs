@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Moq;
+using SubscriptionService.UnitTests.Events;
 using Xunit;
 using SubscriptionService.Application.Interfaces;
 using SubscriptionService.Application.Sagas;
@@ -150,6 +151,21 @@ public class ChangePlanSagaTests
             It.Is<OutboxMessage>(m => m.EventType == "plan.changed"),
             It.IsAny<CancellationToken>()), Times.Once);
         _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task ChangePlan_Success_OutboxPayloadMatchesSample()
+    {
+        SetupUpgrade();
+        var messages = new List<OutboxMessage>();
+        _outboxRepo.Setup(r => r.AddAsync(It.IsAny<OutboxMessage>(), It.IsAny<CancellationToken>()))
+            .Callback<OutboxMessage, CancellationToken>((message, _) => messages.Add(message));
+
+        await _saga.ExecuteAsync(_subscriptionId, _premiumPlanId, CardNumber, null, CancellationToken.None);
+
+        EventSample.ShouldMatch(
+            messages.Single(m => m.EventType == "plan.changed").Payload,
+            "subscription.plan.changed");
     }
 
     [Fact]

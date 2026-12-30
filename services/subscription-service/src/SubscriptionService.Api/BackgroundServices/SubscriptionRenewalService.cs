@@ -1,10 +1,11 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
-using System.Text.Json;
 using Microsoft.Extensions.Options;
 using SubscriptionService.Application.DTOs;
+using SubscriptionService.Application.Events;
 using SubscriptionService.Application.Interfaces;
 using SubscriptionService.Domain.Enums;
+using SubscriptionService.Domain.Events;
 
 namespace SubscriptionService.Api.BackgroundServices;
 
@@ -159,20 +160,11 @@ public class SubscriptionRenewalService : BackgroundService
         DateTime newPeriodStart,
         DateTime newPeriodEnd)
     {
-        return JsonSerializer.Serialize(new
-        {
-            eventId = Guid.NewGuid(),
-            eventType = "subscription.renewed",
-            timestamp = DateTime.UtcNow,
-            source = "subscription-service",
-            data = new
-            {
-                subscriptionId = subscription.Id,
-                userId = subscription.UserId,
-                planId = subscription.PlanId,
-                periodStart = newPeriodStart,
-                periodEnd = newPeriodEnd
-            }
-        });
+        return EventEnvelope.Serialize("subscription.subscription.renewed", new SubscriptionRenewedEvent(
+            subscription.Id,
+            subscription.UserId,
+            subscription.PlanId,
+            newPeriodStart,
+            newPeriodEnd));
     }
 }

@@ -1,6 +1,6 @@
-using System.Text.Json;
 using MediatR;
 using Microsoft.Extensions.Logging;
+using SubscriptionService.Application.Events;
 using SubscriptionService.Application.Interfaces;
 using SubscriptionService.Domain.Entities;
 using SubscriptionService.Domain.Enums;
@@ -58,7 +58,7 @@ public class CancelSubscriptionHandler
         await _outboxRepository.AddAsync(new OutboxMessage
         {
             EventType = "subscription.cancelled",
-            Payload = JsonSerializer.Serialize(cancelledEvent),
+            Payload = EventEnvelope.Serialize("subscription.subscription.cancelled", cancelledEvent),
             CreatedAt = now
         }, cancellationToken);
 

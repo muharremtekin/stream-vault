@@ -7,6 +7,7 @@ using SubscriptionService.Application.Interfaces;
 using SubscriptionService.Domain.Entities;
 using SubscriptionService.Domain.Enums;
 using SubscriptionService.Domain.Exceptions;
+using SubscriptionService.UnitTests.Events;
 
 namespace SubscriptionService.UnitTests.Commands;
 
@@ -102,6 +103,27 @@ public class CancelSubscriptionHandlerTests
         await _handler.Handle(new CancelSubscriptionCommand(_userId), CancellationToken.None);
 
         operations.Should().Equal("subscription", "outbox", "save");
+    }
+
+    [Fact]
+    public async Task CancelSubscription_Active_OutboxPayloadMatchesSample()
+    {
+        var subscription = new Subscription
+        {
+            Id = Guid.NewGuid(),
+            UserId = _userId,
+            Status = SubscriptionStatus.Active,
+            PeriodEnd = DateTime.UtcNow.AddDays(25)
+        };
+        _subRepo.Setup(r => r.GetActiveByUserIdAsync(_userId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(subscription);
+        var messages = new List<OutboxMessage>();
+        _outboxRepo.Setup(r => r.AddAsync(It.IsAny<OutboxMessage>(), It.IsAny<CancellationToken>()))
+            .Callback<OutboxMessage, CancellationToken>((message, _) => messages.Add(message));
+
+        await _handler.Handle(new CancelSubscriptionCommand(_userId), CancellationToken.None);
+
+        EventSample.ShouldMatch(messages.Single().Payload, "subscription.subscription.cancelled");
     }
 
     [Fact]

@@ -122,7 +122,9 @@ public class SubscriptionRenewalServiceTests
                 && renewals.Single().NewPeriodEnd == dueSubscriptions[0].PeriodEnd.AddDays(30)),
             It.IsAny<CancellationToken>()), Times.AtLeastOnce);
         _outboxRepositoryMock.Verify(repository => repository.AddAsync(
-            It.Is<OutboxMessage>(message => message.EventType == "subscription.renewed"),
+            It.Is<OutboxMessage>(message => message.EventType == "subscription.renewed"
+                && message.Payload.Contains("\"eventType\":\"subscription.subscription.renewed\"")
+                && message.Payload.Contains("\"correlationId\":")),
             It.IsAny<CancellationToken>()), Times.AtLeastOnce);
         _unitOfWorkMock.Verify(unitOfWork => unitOfWork.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.AtLeastOnce);
     }
