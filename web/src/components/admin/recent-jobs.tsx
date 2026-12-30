@@ -11,13 +11,6 @@ import { formatDateTime } from '@/lib/utils/format';
 import type { EncodingJob } from '@/lib/types/encoding';
 import { ENCODING_STATUS_BADGE, ENCODING_PROGRESS_VARIANT } from '@/lib/types/encoding';
 
-const STATUS_I18N_MAP = {
-  pending: 'pending',
-  processing: 'processing',
-  completed: 'completed',
-  failed: 'failed',
-} as const;
-
 function JobSkeleton() {
   return (
     <tr className="border-b border-border last:border-b-0">
@@ -64,34 +57,27 @@ export function RecentJobs() {
                 </td>
               </tr>
             ) : (
-              jobs.map((job: EncodingJob) => {
-                const statusKey = job.status.toLowerCase();
-                return (
-                  <tr key={job.jobId} className="border-b border-border last:border-b-0 hover:bg-muted/30">
-                    <td className="px-4 py-3 font-mono text-xs text-foreground">
-                      {job.contentId.length > 8 ? `${job.contentId.slice(0, 8)}...` : job.contentId}
-                    </td>
-                    <td className="px-4 py-3">
-                      <Badge variant={ENCODING_STATUS_BADGE[statusKey] ?? 'default'} size="sm">
-                        {statusKey in STATUS_I18N_MAP
-                          ? t(STATUS_I18N_MAP[statusKey as keyof typeof STATUS_I18N_MAP])
-                          : job.status}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3">
-                      <ProgressBar
-                        value={job.progressPercentage}
-                        variant={ENCODING_PROGRESS_VARIANT[statusKey] ?? 'primary'}
-                        size="sm"
-                        showLabel
-                      />
-                    </td>
-                    <td className="px-4 py-3 text-xs text-muted-foreground">
-                      {formatDateTime(job.createdAt)}
-                    </td>
-                  </tr>
-                );
-              })
+              jobs.map((job: EncodingJob) => (
+                <tr key={job.jobId} className="border-b border-border last:border-b-0 hover:bg-muted/30">
+                  <td className="px-4 py-3 font-mono text-xs text-foreground">
+                    {job.contentId.length > 8 ? `${job.contentId.slice(0, 8)}...` : job.contentId}
+                  </td>
+                  <td className="px-4 py-3">
+                    <Badge variant={ENCODING_STATUS_BADGE[job.status]} size="sm">{t(job.status)}</Badge>
+                  </td>
+                  <td className="px-4 py-3">
+                    <ProgressBar
+                      value={job.progressPercentage}
+                      variant={ENCODING_PROGRESS_VARIANT[job.status]}
+                      size="sm"
+                      showLabel
+                    />
+                  </td>
+                  <td className="px-4 py-3 text-xs text-muted-foreground">
+                    {formatDateTime(job.createdAt)}
+                  </td>
+                </tr>
+              ))
             )}
           </tbody>
         </table>

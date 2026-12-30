@@ -1,5 +1,3 @@
-import type { VideoStatus } from '@/lib/types/common';
-
 export interface QualityInfo {
   label: string;
   width: number;
@@ -9,7 +7,8 @@ export interface QualityInfo {
 }
 
 export interface StreamingInfo {
-  videoStatus: VideoStatus;
+  /** Pending covers everything before the video is encoded */
+  videoStatus: 'Ready' | 'Pending';
   durationSeconds: number;
   availableQualities: QualityInfo[];
   manifestUrl: string;

@@ -127,14 +127,6 @@ export function VideoPlayer({
     );
   }
 
-  if (streamingInfo?.videoStatus === 'Encoding' || streamingInfo?.videoStatus === 'Queued') {
-    return (
-      <div className={cn('flex items-center justify-center bg-black text-center text-white', className)}>
-        <p>{t('encoding')}</p>
-      </div>
-    );
-  }
-
   if (streamingInfo && streamingInfo.videoStatus !== 'Ready') {
     return (
       <div className={cn('flex items-center justify-center bg-black text-white', className)}>

@@ -117,6 +117,7 @@ export function ContentDetail({ contentId }: ContentDetailProps) {
             contentId={contentId}
             onUploadComplete={() => {
               queryClient.invalidateQueries({ queryKey: ['admin', 'movie', contentId] });
+              queryClient.invalidateQueries({ queryKey: ['admin', 'encoding'] });
             }}
           />
         </div>

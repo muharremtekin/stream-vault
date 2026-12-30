@@ -55,7 +55,7 @@ export function EncodingProgress({ jobId, onBack }: EncodingProgressProps) {
           <ArrowLeft className="h-4 w-4" />
         </Button>
         <h2 className="text-xl font-bold text-foreground">{t('jobDetail')}</h2>
-        <Badge variant={ENCODING_STATUS_BADGE[job.status] ?? 'default'}>{t(job.status)}</Badge>
+        <Badge variant={ENCODING_STATUS_BADGE[job.status]}>{t(job.status)}</Badge>
       </div>
 
       <div className="space-y-2">

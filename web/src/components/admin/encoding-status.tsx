@@ -14,7 +14,7 @@ import { formatDateTime } from '@/lib/utils/format';
 import type { EncodingJob } from '@/lib/types/encoding';
 import { ENCODING_STATUS_BADGE, ENCODING_PROGRESS_VARIANT } from '@/lib/types/encoding';
 
-const STATUS_FILTERS = ['all', 'pending', 'processing', 'completed', 'failed'] as const;
+const STATUS_FILTERS = ['all', 'queued', 'processing', 'completed', 'failed', 'cancelled'] as const;
 type StatusFilter = (typeof STATUS_FILTERS)[number];
 
 export function EncodingStatus() {
@@ -104,10 +104,10 @@ function JobRow({ job, onClick, t }: JobRowProps) {
         {job.contentId.length > 12 ? `${job.contentId.slice(0, 12)}...` : job.contentId}
       </td>
       <td className="px-4 py-3">
-        <Badge variant={ENCODING_STATUS_BADGE[job.status] ?? 'default'} size="sm">{t(job.status)}</Badge>
+        <Badge variant={ENCODING_STATUS_BADGE[job.status]} size="sm">{t(job.status)}</Badge>
       </td>
       <td className="px-4 py-3 min-w-32">
-        <ProgressBar value={job.progressPercentage} variant={ENCODING_PROGRESS_VARIANT[job.status] ?? 'primary'} size="sm" />
+        <ProgressBar value={job.progressPercentage} variant={ENCODING_PROGRESS_VARIANT[job.status]} size="sm" />
       </td>
       <td className="px-4 py-3 text-xs text-muted-foreground">{job.currentStep || '—'}</td>
       <td className="px-4 py-3 text-xs text-muted-foreground">{formatDateTime(job.createdAt)}</td>
