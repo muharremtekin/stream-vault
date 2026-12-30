@@ -57,6 +57,7 @@ services:
     image: redis:7-alpine
     restart: unless-stopped
     volumes:
+      - redis_data:/data
       - ./infrastructure/redis/redis.conf:/usr/local/etc/redis/redis.conf
     command: redis-server /usr/local/etc/redis/redis.conf
     healthcheck:
@@ -704,6 +705,7 @@ volumes:
   mongo_data:
   consul_data:
   rabbitmq_data:
+  redis_data:
   minio_data:
   elasticsearch_data:
   prometheus_data:
