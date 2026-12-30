@@ -904,13 +904,13 @@ Response (200):
 ```json
 {
   "subscriptionId": "...",
-  "status": "Cancelled",
+  "status": "Active",
   "cancelledAt": "2026-02-14T10:00:00Z",
   "periodEnd": "2026-03-16T00:00:00Z"
 }
 ```
 
-Subscription remains active until `periodEnd`. The user's tier is downgraded to Free via the `subscription.events` exchange.
+The subscription stays `Active` with `cancelledAt` set and is not renewed. The user keeps the plan until `periodEnd`; then the subscription expires and the tier is downgraded to Free via the `subscription.events` exchange. Until then the plan cannot be changed, cancelled again or replaced by a new subscription.
 
 ### 36. Get Invoices
 
@@ -1241,6 +1241,7 @@ stream-vault/
 │   ├── test-search.sh          # Search service integration tests
 │   ├── test-subscription.sh    # Subscription saga integration tests
 │   ├── seed-search-index.sh    # Bulk index catalog data into Elasticsearch
+│   ├── republish-catalog.sh    # Resend catalog content to recommendations
 │   └── generate-interactions.sh # Generate fake watch/rating data for recommendations
 ├── docker-compose.yml          # Service definitions (23 containers)
 └── docker-compose.override.yml # Development settings + localhost port mappings
@@ -1389,7 +1390,7 @@ On a clean volume, RabbitMQ creates `RABBITMQ_USER` with `RABBITMQ_PASS` and ful
 | `catalog.events` | topic | Yes | Catalog content changes (created, updated, deleted) |
 | `watch.events` | topic | Yes | Watch completion events from Streaming Service |
 | `user.events` | topic | Yes | User rating events from User Service |
-| `subscription.events` | topic | Yes | Subscription lifecycle (created, cancelled, plan changed) |
+| `subscription.events` | topic | Yes | Subscription lifecycle (created, cancelled, expired, plan changed) |
 
 ### Queues & Bindings
 
@@ -1404,9 +1405,9 @@ On a clean volume, RabbitMQ creates `RABBITMQ_USER` with `RABBITMQ_PASS` and ful
 | `search.watch-count` | `watch.events` | `watch.completed` | Search Service | View count + trending update |
 | `recommendation.watch` | `watch.events` | `watch.completed` | Recommendation Service | Watch interaction recording |
 | `recommendation.ratings` | `user.events` | `content.rated` | Recommendation Service | Rating interaction recording |
-| `user.subscription-sync` | `subscription.events` | `subscription.created`, `subscription.cancelled`, `plan.changed` | User Service | Tier synchronization |
-| `notification.subscription` | `subscription.events` | `subscription.created`, `subscription.cancelled`, `plan.changed` | Notification Service | Welcome/cancel/change notifications |
-| `notification.encoding` | `encoding` | `job.completed`, `job.failed` | Notification Service | Encoding status notifications (admin) |
+| `user.subscription-sync` | `subscription.events` | `subscription.created`, `subscription.cancelled`, `subscription.expired`, `plan.changed` | User Service | Tier synchronization |
+| `notification.subscription` | `subscription.events` | `subscription.created`, `subscription.cancelled`, `subscription.expired`, `plan.changed` | Notification Service | Welcome/cancel/expiry/change notifications |
+| `notification.encoding` | `encoding` | `job.completed`, `job.failed` | Notification Service | Encoding status notifications (uploading admin) |
 | `notification.content` | `catalog.events` | `content.created` | Notification Service | New content notifications |
 
 ### Message Flows
@@ -1444,13 +1445,13 @@ User Service ──content.rated──► [user.events] ──► recommendation
 ```
 Subscription Service ──outbox──► [subscription.events]
                                        │
-                                       ├─subscription.created/cancelled/plan.changed──► user.subscription-sync ──► User Service (tier update)
-                                       └─subscription.created/cancelled/plan.changed──► notification.subscription ──► Notification Service
+                                       ├─subscription.created/cancelled/expired, plan.changed──► user.subscription-sync ──► User Service (tier update)
+                                       └─subscription.created/cancelled/expired, plan.changed──► notification.subscription ──► Notification Service
 ```
 
 **Notification Events:**
 ```
-[encoding] ──job.completed/failed──► notification.encoding ──► Notification Service (admin only)
+[encoding] ──job.completed/failed──► notification.encoding ──► Notification Service (the admin who uploaded)
 
 [catalog.events] ──content.created──► notification.content ──► Notification Service (all users)
 
@@ -1557,7 +1558,7 @@ The Outbox Pattern ensures reliable event publishing without distributed transac
 | Service | Outbox Storage | Exchange | Event Types |
 |---------|---------------|----------|-------------|
 | Catalog Service | MongoDB collection (`outbox_messages`) | `catalog.events` | `content.created`, `content.updated`, `content.deleted` |
-| Subscription Service | PostgreSQL table (`OutboxMessages`) | `subscription.events` | `subscription.created`, `subscription.cancelled`, `plan.changed` |
+| Subscription Service | PostgreSQL table (`OutboxMessages`) | `subscription.events` | `subscription.created`, `subscription.cancelled`, `subscription.expired`, `plan.changed` |
 
 ### Processing
 
@@ -1659,9 +1660,9 @@ All saga steps are **idempotent** -- if a saga restarts, it checks for existing 
 ### Cancel Subscription
 
 Cancellation does **not** use a saga since it is a simple atomic operation:
-1. Set subscription status to `Cancelled` and `AutoRenew = false`
-2. Write outbox message in the same transaction
-3. Subscription remains active until `PeriodEnd`
+1. Set `CancelledAt` and `AutoRenew = false`; the status stays `Active`
+2. Write the `subscription.cancelled` outbox message in the same transaction
+3. When `PeriodEnd` passes, the renewal service expires the subscription and writes `subscription.expired`, which downgrades the tier
 
 ### Mock Payment Test Cards
 
