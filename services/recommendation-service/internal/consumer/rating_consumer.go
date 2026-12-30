@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/streamvault/recommendation-service/internal/amqpconn"
 	"github.com/streamvault/recommendation-service/internal/cache"
 	"github.com/streamvault/recommendation-service/internal/config"
 	"github.com/streamvault/recommendation-service/internal/model"
@@ -26,17 +27,13 @@ type RatingConsumer struct {
 }
 
 // NewRatingConsumer creates a new RatingConsumer.
-func NewRatingConsumer(conn *amqp.Connection, cfg config.RabbitMQConfig, repo *repository.Repository, cache *cache.Cache) (*RatingConsumer, error) {
-	base, err := newBaseConsumer(conn, cfg.RatingsQueue, cfg.Prefetch)
-	if err != nil {
-		return nil, err
-	}
-	return &RatingConsumer{base: base, repo: repo, cache: cache}, nil
+func NewRatingConsumer(conn *amqpconn.Conn, cfg config.RabbitMQConfig, repo *repository.Repository, cache *cache.Cache) *RatingConsumer {
+	return &RatingConsumer{base: newBaseConsumer(conn, cfg.RatingsQueue, cfg.Prefetch), repo: repo, cache: cache}
 }
 
 // Start begins consuming messages with reconnection logic.
 func (c *RatingConsumer) Start(ctx context.Context) {
-	for {
+	for c.base.reconnect(ctx) {
 		if err := c.consumeLoop(ctx); err != nil {
 			log.Error().Err(err).Msg("rating consumer loop exited with error")
 		}
@@ -49,10 +46,6 @@ func (c *RatingConsumer) Start(ctx context.Context) {
 			log.Info().Msg("rating consumer stopping (context cancelled)")
 			return
 		default:
-		}
-
-		if !c.base.reconnect(ctx) {
-			return
 		}
 	}
 }

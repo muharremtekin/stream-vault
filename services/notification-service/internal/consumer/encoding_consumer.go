@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/streamvault/notification-service/internal/amqpconn"
 	"github.com/streamvault/notification-service/internal/dispatcher"
 	"github.com/streamvault/notification-service/internal/model"
 	"github.com/streamvault/notification-service/internal/telemetry"
@@ -26,17 +27,13 @@ type EncodingConsumer struct {
 }
 
 // NewEncodingConsumer creates a new EncodingConsumer.
-func NewEncodingConsumer(conn *amqp.Connection, queue string, prefetch int, d *dispatcher.Dispatcher, tmpl *template.Engine) (*EncodingConsumer, error) {
-	base, err := newBaseConsumer(conn, queue, prefetch)
-	if err != nil {
-		return nil, err
-	}
-	return &EncodingConsumer{base: base, dispatcher: d, tmpl: tmpl}, nil
+func NewEncodingConsumer(conn *amqpconn.Conn, queue string, prefetch int, d *dispatcher.Dispatcher, tmpl *template.Engine) *EncodingConsumer {
+	return &EncodingConsumer{base: newBaseConsumer(conn, queue, prefetch), dispatcher: d, tmpl: tmpl}
 }
 
 // Start begins consuming messages with reconnection logic.
 func (c *EncodingConsumer) Start(ctx context.Context) {
-	for {
+	for c.base.reconnect(ctx) {
 		if err := c.consumeLoop(ctx); err != nil {
 			log.Error().Err(err).Msg("encoding consumer loop exited with error")
 		}
@@ -49,10 +46,6 @@ func (c *EncodingConsumer) Start(ctx context.Context) {
 			log.Info().Msg("encoding consumer stopping (context cancelled)")
 			return
 		default:
-		}
-
-		if !c.base.reconnect(ctx) {
-			return
 		}
 	}
 }

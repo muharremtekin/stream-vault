@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/streamvault/recommendation-service/internal/amqpconn"
 	"github.com/streamvault/recommendation-service/internal/cache"
 	"github.com/streamvault/recommendation-service/internal/config"
 	"github.com/streamvault/recommendation-service/internal/model"
@@ -26,17 +27,13 @@ type CatalogConsumer struct {
 }
 
 // NewCatalogConsumer creates a new CatalogConsumer.
-func NewCatalogConsumer(conn *amqp.Connection, cfg config.RabbitMQConfig, repo *repository.Repository, cache *cache.Cache) (*CatalogConsumer, error) {
-	base, err := newBaseConsumer(conn, cfg.CatalogQueue, cfg.Prefetch)
-	if err != nil {
-		return nil, err
-	}
-	return &CatalogConsumer{base: base, repo: repo, cache: cache}, nil
+func NewCatalogConsumer(conn *amqpconn.Conn, cfg config.RabbitMQConfig, repo *repository.Repository, cache *cache.Cache) *CatalogConsumer {
+	return &CatalogConsumer{base: newBaseConsumer(conn, cfg.CatalogQueue, cfg.Prefetch), repo: repo, cache: cache}
 }
 
 // Start begins consuming messages with reconnection logic.
 func (c *CatalogConsumer) Start(ctx context.Context) {
-	for {
+	for c.base.reconnect(ctx) {
 		if err := c.consumeLoop(ctx); err != nil {
 			log.Error().Err(err).Msg("catalog consumer loop exited with error")
 		}
@@ -49,10 +46,6 @@ func (c *CatalogConsumer) Start(ctx context.Context) {
 			log.Info().Msg("catalog consumer stopping (context cancelled)")
 			return
 		default:
-		}
-
-		if !c.base.reconnect(ctx) {
-			return
 		}
 	}
 }

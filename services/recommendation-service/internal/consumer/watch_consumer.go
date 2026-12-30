@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/streamvault/recommendation-service/internal/amqpconn"
 	"github.com/streamvault/recommendation-service/internal/cache"
 	"github.com/streamvault/recommendation-service/internal/config"
 	"github.com/streamvault/recommendation-service/internal/model"
@@ -26,17 +27,13 @@ type WatchConsumer struct {
 }
 
 // NewWatchConsumer creates a new WatchConsumer.
-func NewWatchConsumer(conn *amqp.Connection, cfg config.RabbitMQConfig, repo *repository.Repository, cache *cache.Cache) (*WatchConsumer, error) {
-	base, err := newBaseConsumer(conn, cfg.WatchQueue, cfg.Prefetch)
-	if err != nil {
-		return nil, err
-	}
-	return &WatchConsumer{base: base, repo: repo, cache: cache}, nil
+func NewWatchConsumer(conn *amqpconn.Conn, cfg config.RabbitMQConfig, repo *repository.Repository, cache *cache.Cache) *WatchConsumer {
+	return &WatchConsumer{base: newBaseConsumer(conn, cfg.WatchQueue, cfg.Prefetch), repo: repo, cache: cache}
 }
 
 // Start begins consuming messages with reconnection logic.
 func (c *WatchConsumer) Start(ctx context.Context) {
-	for {
+	for c.base.reconnect(ctx) {
 		if err := c.consumeLoop(ctx); err != nil {
 			log.Error().Err(err).Msg("watch consumer loop exited with error")
 		}
@@ -49,10 +46,6 @@ func (c *WatchConsumer) Start(ctx context.Context) {
 			log.Info().Msg("watch consumer stopping (context cancelled)")
 			return
 		default:
-		}
-
-		if !c.base.reconnect(ctx) {
-			return
 		}
 	}
 }

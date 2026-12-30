@@ -12,6 +12,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/streamvault/search-service/internal/amqpconn"
 	"github.com/streamvault/search-service/internal/config"
 	"github.com/streamvault/search-service/internal/elasticsearch"
 	"github.com/streamvault/search-service/internal/model"
@@ -23,7 +24,7 @@ var catalogTracer = otel.Tracer("search-service/consumer/catalog")
 
 // CatalogConsumer consumes catalog events and syncs content to Elasticsearch.
 type CatalogConsumer struct {
-	conn        *amqp.Connection
+	conn        *amqpconn.Conn
 	channel     *amqp.Channel
 	indexer     *elasticsearch.Indexer
 	trendingSvc *trending.Service
@@ -33,30 +34,20 @@ type CatalogConsumer struct {
 }
 
 // NewCatalogConsumer creates a new CatalogConsumer.
-func NewCatalogConsumer(conn *amqp.Connection, cfg config.RabbitMQConfig, indexer *elasticsearch.Indexer, trendingSvc *trending.Service) (*CatalogConsumer, error) {
-	ch, err := conn.Channel()
-	if err != nil {
-		return nil, fmt.Errorf("opening rabbitmq channel for catalog consumer: %w", err)
-	}
-
-	if err := ch.Qos(cfg.Prefetch, 0, false); err != nil {
-		return nil, fmt.Errorf("setting catalog consumer prefetch: %w", err)
-	}
-
+func NewCatalogConsumer(conn *amqpconn.Conn, cfg config.RabbitMQConfig, indexer *elasticsearch.Indexer, trendingSvc *trending.Service) *CatalogConsumer {
 	return &CatalogConsumer{
 		conn:        conn,
-		channel:     ch,
 		indexer:     indexer,
 		trendingSvc: trendingSvc,
 		queueName:   cfg.CatalogQueue,
 		prefetch:    cfg.Prefetch,
 		done:        make(chan struct{}),
-	}, nil
+	}
 }
 
 // Start begins consuming messages with reconnection logic.
 func (c *CatalogConsumer) Start(ctx context.Context) {
-	for {
+	for c.reconnect(ctx) {
 		if err := c.consumeLoop(ctx); err != nil {
 			log.Error().Err(err).Msg("catalog consumer loop exited with error")
 		}
@@ -70,19 +61,13 @@ func (c *CatalogConsumer) Start(ctx context.Context) {
 			return
 		default:
 		}
-
-		if !c.reconnect(ctx) {
-			return
-		}
 	}
 }
 
-// Stop signals the consumer to stop.
+// Stop signals the consumer to stop. The channel closes with the connection, so
+// that a message that is already processed can still be acked.
 func (c *CatalogConsumer) Stop() {
 	close(c.done)
-	if c.channel != nil {
-		c.channel.Close()
-	}
 }
 
 func (c *CatalogConsumer) consumeLoop(ctx context.Context) error {
@@ -244,7 +229,8 @@ func (c *CatalogConsumer) handleContentDelete(ctx context.Context, event model.E
 
 func (c *CatalogConsumer) reconnect(ctx context.Context) bool {
 	backoff := time.Second
-	maxBackoff := 30 * time.Second
+	// Short, because amqpconn already waits between dials and a failed attempt here is free.
+	maxBackoff := 5 * time.Second
 
 	for {
 		select {

@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/streamvault/streaming-service/internal/amqpconn"
 	"github.com/streamvault/streaming-service/internal/config"
 	"github.com/streamvault/streaming-service/internal/telemetry"
 )
@@ -50,7 +51,7 @@ type Publisher interface {
 
 type amqpPublisher struct {
 	mu              sync.Mutex
-	conn            *amqp.Connection
+	conn            *amqpconn.Conn
 	channel         *amqp.Channel
 	exchange        string
 	routingKey      string
@@ -58,22 +59,14 @@ type amqpPublisher struct {
 	watchRoutingKey string
 }
 
-func NewPublisher(conn *amqp.Connection, cfg config.RabbitMQConfig) (Publisher, error) {
-	ch, err := conn.Channel()
-	if err != nil {
-		return nil, fmt.Errorf("opening rabbitmq channel: %w", err)
-	}
-
-	log.Info().Str("exchange", cfg.Exchange).Str("routing_key", cfg.PublishRoutingKey).Msg("rabbitmq publisher ready")
-
+func NewPublisher(conn *amqpconn.Conn, cfg config.RabbitMQConfig) Publisher {
 	return &amqpPublisher{
 		conn:            conn,
-		channel:         ch,
 		exchange:        cfg.Exchange,
 		routingKey:      cfg.PublishRoutingKey,
 		watchExchange:   cfg.WatchExchange,
 		watchRoutingKey: cfg.WatchRoutingKey,
-	}, nil
+	}
 }
 
 func (p *amqpPublisher) recreateChannel() error {
@@ -82,10 +75,10 @@ func (p *amqpPublisher) recreateChannel() error {
 	}
 	ch, err := p.conn.Channel()
 	if err != nil {
-		return fmt.Errorf("recreating rabbitmq channel: %w", err)
+		return fmt.Errorf("opening rabbitmq channel: %w", err)
 	}
 	p.channel = ch
-	log.Info().Msg("rabbitmq publisher channel recreated")
+	log.Info().Msg("rabbitmq publisher channel opened")
 	return nil
 }
 
@@ -115,6 +108,12 @@ func (p *amqpPublisher) publish(ctx context.Context, exchange, routingKey string
 		Timestamp:    time.Now().UTC(),
 		Headers:      headers,
 		Body:         body,
+	}
+
+	if p.channel == nil {
+		if err := p.recreateChannel(); err != nil {
+			return err
+		}
 	}
 
 	err := p.channel.PublishWithContext(ctx, exchange, routingKey, false, false, publishing)
