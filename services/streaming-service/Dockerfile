@@ -1,7 +1,7 @@
 # ============================================================
 # Stage 1: Build the streaming service binary
 # ============================================================
-FROM golang:1.24-alpine AS builder
+FROM golang:1.27-alpine3.25 AS builder
 
 RUN apk add --no-cache git ca-certificates
 
@@ -19,7 +19,7 @@ RUN CGO_ENABLED=0 GOOS=linux \
 # ============================================================
 # Stage 2: Minimal runtime image
 # ============================================================
-FROM alpine:3.19
+FROM alpine:3.25
 
 RUN apk add --no-cache ca-certificates tzdata
 

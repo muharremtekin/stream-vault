@@ -1,6 +1,6 @@
 module github.com/streamvault/search-service
 
-go 1.25.5
+go 1.27.5
 
 require (
 	github.com/elastic/go-elasticsearch/v8 v8.19.3
