@@ -28,7 +28,7 @@ A microservices-based streaming platform backend built with .NET 8, Go, Rust, an
    │            │             │           │            │            │             │             │
 ┌──▼──────┐ ┌──▼──────┐   ┌──▼───────────▼────────────▼────────────▼─────────────▼─────────────▼──┐
 │Postgres │ │MongoDB  │   │                        RabbitMQ                                       │
-│(users)  │ │(catalog)│   │   AMQP :5672  │  Management UI :15672  │  6 exchanges, 13 queues     │
+│(users)  │ │(catalog)│   │   AMQP :5672  │  Management UI :15672  │  7 exchanges, 14 queues     │
 │  :5432  │ │ :27017  │   └────────────────────────────┬──────────────────────────────────────────┘
 └─────────┘ └─────────┘                                │
                                                        │
@@ -69,7 +69,7 @@ A microservices-based streaming platform backend built with .NET 8, Go, Rust, an
 | Subscription Service | .NET 8, EF Core, PostgreSQL, Saga Pattern |
 | Notification Service | Go 1.25, WebSocket (gorilla/websocket), MongoDB |
 | Service Discovery | HashiCorp Consul |
-| Message Broker | RabbitMQ 3.13 (6 topic exchanges, 13 queues, outbox pattern) |
+| Message Broker | RabbitMQ 3.13 (7 exchanges, 14 queues, outbox pattern) |
 | Search Engine | Elasticsearch 8.12 (Turkish + English analyzers) |
 | Object Storage | Silo, a maintained MinIO fork (S3-compatible) |
 | Caching & State | Redis (Rate Limiting, Watch Progress, Search Cache, Trending, Recommendations) |
@@ -1231,7 +1231,7 @@ stream-vault/
 │   ├── elasticsearch/          # ES index mapping + init script
 │   ├── mongo/                  # MongoDB init scripts
 │   ├── postgres/               # PostgreSQL init (users, subscriptions, recommendations DBs)
-│   ├── rabbitmq/               # RabbitMQ config + topology (6 exchanges, 13 queues)
+│   ├── rabbitmq/               # RabbitMQ config + topology (7 exchanges, 14 queues)
 │   ├── redis/                  # Redis configuration
 │   └── minio/                  # MinIO bucket init script
 ├── observability/
@@ -1388,7 +1388,7 @@ Each setting has one owner:
 | `.env` | Secrets and personal preferences |
 
 - `JWT_SECRET` is shared by the gateway, User Service, and Notification Service. The token issuer is `streamvault`; token lifetimes are in the User Service `appsettings.json`.
-- `ENCODING_MAX_CONCURRENT_JOBS` must be between 1 and 65535. The consumer automatically raises RabbitMQ prefetch to at least this value, so increasing concurrency is not capped by the file default. Retries are set by `max_retries` in `services/encoding-service/config.toml` and count attempts after the first one, so `3` means up to four total attempts.
+- `ENCODING_MAX_CONCURRENT_JOBS` must be between 1 and 65535. The consumer automatically raises RabbitMQ prefetch to at least this value, so increasing concurrency is not capped by the file default. Retries are set by `max_retries` in `services/encoding-service/config.toml` and count attempts after the first one, so `3` means up to four total attempts; publishing the result is retried the same way. A file that is not a readable video is not tried again. `max_concurrent_ffmpeg` (2) in the same file limits the transcodes of all jobs together, and `ffmpeg_timeout_secs` ends a transcode that hangs; that job fails without another attempt.
 - `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_WS_URL` are public browser configuration. Compose passes them as Docker build arguments because Next.js embeds them into client bundles at build time; rebuild the web image after changing either value, and never put a secret in a `NEXT_PUBLIC_*` value.
 
 Initialization scripts run only when their database volume is empty. Existing Mongo installations that contain the legacy `stream_vault_catalog` database have to migrate it to `streamvault_catalog` manually. Existing PostgreSQL installations keep their original bootstrap role: either keep `POSTGRES_USER` unchanged or have a DBA create/grant the replacement role and update application credentials. No volume deletion or automatic data migration is performed.
@@ -1404,7 +1404,8 @@ On a clean volume, RabbitMQ creates `RABBITMQ_USER` with `RABBITMQ_PASS` and ful
 | Exchange | Type | Durable | Purpose |
 |----------|------|---------|---------|
 | `encoding` | topic | Yes | Encoding job lifecycle (new, completed, failed) |
-| `encoding.dlx` | direct | Yes | Dead-letter exchange for failed encoding messages |
+| `encoding.dlx` | direct | Yes | Dead-letter exchange for `encoding.jobs` |
+| `streamvault.dlx` | direct | Yes | Dead-letter exchange for all other queues |
 | `catalog.events` | topic | Yes | Catalog content changes (created, updated, deleted) |
 | `watch.events` | topic | Yes | Watch completion events from Streaming Service |
 | `user.events` | topic | Yes | User rating events from User Service |
@@ -1417,7 +1418,8 @@ On a clean volume, RabbitMQ creates `RABBITMQ_USER` with `RABBITMQ_PASS` and ful
 | `encoding.jobs` | `encoding` | `job.new` | Encoding Service | New encoding job requests |
 | `encoding.results.catalog` | `encoding` | `job.completed`, `job.failed` | Catalog Service | Updates video status |
 | `encoding.results.streaming` | `encoding` | `job.completed`, `job.failed` | Streaming Service | Updates stream info cache |
-| `encoding.dead-letters` | `encoding.dlx` | `dead-letter` | -- | Failed messages for inspection |
+| `encoding.dead-letters` | `encoding.dlx` | `dead-letter` | -- | Failed encoding jobs for inspection |
+| `streamvault.dead-letters` | `streamvault.dlx` | name of the source queue | -- | Failed messages of all other queues for inspection |
 | `search.catalog-sync` | `catalog.events` | `content.created`, `content.updated`, `content.deleted` | Search Service | ES index sync |
 | `recommendation.catalog` | `catalog.events` | `content.created` | Recommendation Service | Content feature extraction |
 | `search.watch-count` | `watch.events` | `watch.completed` | Search Service | View count + trending update |
@@ -1427,6 +1429,8 @@ On a clean volume, RabbitMQ creates `RABBITMQ_USER` with `RABBITMQ_PASS` and ful
 | `notification.subscription` | `subscription.events` | `subscription.created`, `subscription.cancelled`, `subscription.expired`, `plan.changed` | Notification Service | Welcome/cancel/expiry/change notifications |
 | `notification.encoding` | `encoding` | `job.completed`, `job.failed` | Notification Service | Encoding status notifications (uploading admin) |
 | `notification.content` | `catalog.events` | `content.created` | Notification Service | New content notifications |
+
+A message that cannot be parsed goes to its dead-letter queue at once. After any other error the consumer tries again after 1, 5, 15 and 60 seconds, and then dead-letters the message too. `encoding.jobs` is different: `max_retries` and `retry_delay_secs` in `services/encoding-service/config.toml` set its retries. Nothing consumes the two dead-letter queues: look at the messages in the Management UI (**Queues** → **Get messages**) and use **Purge** when they are no longer needed.
 
 ### Message Flows
 
@@ -1576,16 +1580,16 @@ The Outbox Pattern ensures reliable event publishing without distributed transac
 | Service | Outbox Storage | Exchange | Event Types |
 |---------|---------------|----------|-------------|
 | Catalog Service | MongoDB collection (`outbox_messages`) | `catalog.events` | `content.created`, `content.updated`, `content.deleted` |
-| Subscription Service | PostgreSQL table (`OutboxMessages`) | `subscription.events` | `subscription.created`, `subscription.cancelled`, `subscription.expired`, `plan.changed` |
+| Subscription Service | PostgreSQL table (`outbox_messages`) | `subscription.events` | `subscription.created`, `subscription.cancelled`, `subscription.expired`, `plan.changed` |
 
 ### Processing
 
 - **Poll interval:** 5 seconds
 - **Batch size:** 50 messages per poll
-- **Max retries:** 3 attempts per message
-- **On success:** Sets `ProcessedAt` timestamp
-- **On failure:** Increments `RetryCount`, logs error
-- **After max retries:** Message is logged but not retried (available for manual inspection)
+- **On success:** Sets `ProcessedAt` timestamp. The broker must confirm the message first.
+- **On failure:** Increments `RetryCount`, logs the error and waits before the next attempt: 2, 4, 8 … seconds, at most 5 minutes (catalog) or 60 seconds (subscription)
+- **RabbitMQ not reachable:** Ends the round without using a retry, so an outage never uses up the attempts
+- **After 10 attempts:** The message is dead-lettered and not sent again (`deadLetteredAt` in catalog, `is_dead_letter` in subscription)
 
 ### Flow
 
@@ -1882,6 +1886,8 @@ State Transitions:
 | `success_threshold` | 3 | Consecutive successes in half-open to close |
 | `timeout` | 30s | Time in open state before trying half-open |
 
+A request that the client cancels counts neither as a failure nor as a success. Uploads (`/api/stream/upload`) do not go through the breaker, but they use the streaming-service bulkhead.
+
 When a circuit is **OPEN**, the gateway returns `503 Service Unavailable` immediately without contacting the downstream service, with a service-specific fallback response (see Graceful Degradation below).
 
 **Metric:** `gateway_circuit_breaker_state{service}` — 0=closed, 1=half-open, 2=open
@@ -1931,6 +1937,8 @@ Client ──(300s)──► Gateway ──(5s default)──► Downstream Serv
 ```
 
 Inner timeouts are always shorter than outer timeouts to ensure clean error propagation.
+
+Video uploads are the exception: `/api/stream/upload` replaces all of these limits with `upload.timeout` (30 minutes), set in both `gateway/config.yaml` and `services/streaming-service/config.yaml`.
 
 ### Graceful Degradation
 
@@ -2172,6 +2180,9 @@ k6 run --out experimental-prometheus-rw resilience/load-test/k6-scripts/load.js
 |---------|----------|
 | Encoding job stuck at "processing" | Check FFmpeg availability in container, verify MinIO connectivity, check encoding-service logs for FFmpeg errors |
 | Upload returns 0 bytes | Ensure multipart form field order doesn't matter (service buffers file to temp), check file size limits |
+| Upload returns 413 | The file is larger than `upload.max_file_size` in `services/streaming-service/config.yaml` |
+| Upload returns 500 "failed to queue encoding job" | RabbitMQ did not accept the job. Check that it is running and that the `job.new` binding of `encoding.jobs` exists, then upload again |
+| Job says completed, but the video stays "processing" | The result could not be published and the message is in `encoding.dead-letters`. Fix RabbitMQ, then upload the video again |
 | HLS manifest 404 | Verify content has been encoded (check job status), ensure MinIO `streamvault-encoded` bucket has the content directory |
 | Streaming quality restricted | Check user's subscription tier — Free has no streaming, Basic=720p max. Upgrade via `PUT /api/subscriptions/me/plan` |
 
@@ -2181,7 +2192,8 @@ k6 run --out experimental-prometheus-rw resilience/load-test/k6-scripts/load.js
 |---------|----------|
 | Queues not created | Check `docker compose ps rabbitmq-init` and its logs, then verify the definitions in the Management UI. An existing volume whose password differs from `.env` requires an explicit credential rotation; do not delete the volume. |
 | Events not consumed | Check consumer service logs for connection errors, verify queue bindings in Management UI |
-| Outbox messages pending | Check RabbitMQ connectivity, verify outbox processor background service is running (check service logs for "outbox" entries) |
+| `/health/ready` reports RabbitMQ as unhealthy | The services start without RabbitMQ and reconnect on their own. After a long outage this can take up to a minute |
+| Outbox messages pending | Check RabbitMQ connectivity, verify outbox processor background service is running (check service logs for "outbox" entries). To send a dead-lettered message again, clear `deadLetteredAt` (catalog) or `is_dead_letter` (subscription) and set the retry count to 0 |
 
 ### Port Conflicts
 
