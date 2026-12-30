@@ -188,7 +188,10 @@ async fn main() -> anyhow::Result<()> {
     );
     let rabbit_pub_health = Arc::clone(&rabbit_publisher);
     let rabbit_check: Arc<dyn Fn() -> bool + Send + Sync> =
-        Arc::new(move || rabbit_pub_health.connection().status().connected());
+        Arc::new(move || rabbit_pub_health.is_connected());
+    let rabbit_pub_reconnect = Arc::clone(&rabbit_publisher);
+    let rabbit_reconnect_handle =
+        tokio::spawn(async move { rabbit_pub_reconnect.keep_connected().await });
     let rabbit_pub_shutdown = Arc::clone(&rabbit_publisher);
     let publisher: Arc<dyn ResultPublisher> = rabbit_publisher;
     info!("rabbitmq publisher initialized");
@@ -337,6 +340,7 @@ async fn main() -> anyhow::Result<()> {
     }
 
     // 7. Close RabbitMQ publisher connection
+    rabbit_reconnect_handle.abort();
     rabbit_pub_shutdown.close().await;
 
     // 8. Shutdown OpenTelemetry

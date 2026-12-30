@@ -26,7 +26,8 @@ failed_routing_key = "job.failed"
 # Jobs above max_concurrent_jobs wait inside the service and are listed as "queued".
 # The consumer raises this to max_concurrent_jobs when necessary.
 prefetch = 10
-# Number of retries after the initial attempt. 0 means exactly one attempt.
+# Number of retries after the initial attempt of a job, and of publishing its result.
+# 0 means exactly one attempt.
 max_retries = 3
 retry_delay_secs = 5
 
