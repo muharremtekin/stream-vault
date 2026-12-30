@@ -39,7 +39,7 @@ func (w *watchCompletedPublisher) PublishWatchCompleted(ctx context.Context, use
 	now := time.Now().UTC()
 	event := messaging.WatchCompletedEvent{
 		EventID:       uuid.New().String(),
-		EventType:     "watch.completed",
+		EventType:     "streaming.watch.completed",
 		Timestamp:     now.Format(time.RFC3339),
 		Source:        "streaming-service",
 		CorrelationID: uuid.New().String(),
