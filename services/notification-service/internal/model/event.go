@@ -78,7 +78,8 @@ type SubscriptionExpiredData struct {
 	ExpiredAt      string `json:"expiredAt"`
 }
 
-// Encoding events are snake_case flat records (envelope + data merged).
+// Encoding events carry snake_case data. Older messages have the envelope fields
+// in snake_case next to the data.
 
 // EncodingResultEvent is the payload for job.completed and job.failed events.
 type EncodingResultEvent struct {
@@ -92,4 +93,25 @@ type EncodingResultEvent struct {
 	Status        string `json:"status"`
 	ErrorMessage  string `json:"error_message,omitempty"`
 	CompletedAt   string `json:"completed_at"`
+	RequestedBy   string `json:"requested_by"`
+}
+
+// DecodeEncodingResult reads an encoding result in either form.
+func DecodeEncodingResult(body []byte) (EncodingResultEvent, error) {
+	envelope, payload, err := Unwrap(body)
+	if err != nil {
+		return EncodingResultEvent{}, err
+	}
+	var event EncodingResultEvent
+	if err := json.Unmarshal(payload, &event); err != nil {
+		return EncodingResultEvent{}, err
+	}
+	if envelope.Data != nil {
+		event.EventID = envelope.EventID
+		event.EventType = envelope.EventType
+		event.Timestamp = envelope.Timestamp
+		event.Source = envelope.Source
+		event.CorrelationID = envelope.CorrelationID
+	}
+	return event, nil
 }

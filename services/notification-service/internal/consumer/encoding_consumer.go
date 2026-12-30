@@ -2,7 +2,6 @@ package consumer
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	amqp "github.com/rabbitmq/amqp091-go"
@@ -97,8 +96,8 @@ func (c *EncodingConsumer) handleMessage(ctx context.Context, msg amqp.Delivery)
 	)
 	defer span.End()
 
-	var event model.EncodingResultEvent
-	if err := json.Unmarshal(msg.Body, &event); err != nil {
+	event, err := model.DecodeEncodingResult(msg.Body)
+	if err != nil {
 		log.Error().Err(err).Msg("failed to unmarshal encoding event")
 		msg.Nack(false, false)
 		return
@@ -107,20 +106,22 @@ func (c *EncodingConsumer) handleMessage(ctx context.Context, msg amqp.Delivery)
 	log.Info().
 		Str("event_id", event.EventID).
 		Str("event_type", event.EventType).
+		Str("correlation_id", event.CorrelationID).
 		Str("job_id", event.JobID).
 		Str("status", event.Status).
 		Msg("received encoding event")
 
-	routingKey := msg.RoutingKey
-
-	switch routingKey {
-	case "job.completed":
-		c.handleJobCompleted(ctx, msg, &event)
-	case "job.failed":
-		c.handleJobFailed(ctx, msg, &event)
-	default:
+	switch routingKey := msg.RoutingKey; {
+	case routingKey != "job.completed" && routingKey != "job.failed":
 		log.Warn().Str("routing_key", routingKey).Msg("unknown encoding event type")
 		msg.Nack(false, false)
+	case event.RequestedBy == "":
+		log.Warn().Str("job_id", event.JobID).Msg("encoding result has no requester, skipping notification")
+		msg.Ack(false)
+	case routingKey == "job.completed":
+		c.handleJobCompleted(ctx, msg, &event)
+	default:
+		c.handleJobFailed(ctx, msg, &event)
 	}
 }
 
@@ -132,10 +133,8 @@ func (c *EncodingConsumer) handleJobCompleted(ctx context.Context, msg amqp.Deli
 		"CompletedAt": event.CompletedAt,
 	})
 
-	// Encoding notifications are admin-only. The encoding service doesn't carry a target user,
-	// so we send to a well-known admin user ID or broadcast to admins.
 	_, err := c.dispatcher.Dispatch(ctx, &dispatcher.DispatchRequest{
-		UserID:        "admin",
+		UserID:        event.RequestedBy,
 		Type:          "encoding.completed",
 		Category:      "encoding",
 		Title:         "Video Hazır",
@@ -164,7 +163,7 @@ func (c *EncodingConsumer) handleJobFailed(ctx context.Context, msg amqp.Deliver
 	})
 
 	_, err := c.dispatcher.Dispatch(ctx, &dispatcher.DispatchRequest{
-		UserID:        "admin",
+		UserID:        event.RequestedBy,
 		Type:          "encoding.failed",
 		Category:      "encoding",
 		Title:         "Encoding Hatası",
