@@ -422,6 +422,26 @@ done < .env
 
 Sıra: 2.3 web işlerinden önce girer. 2.1 ve 2.2 bütün planın en sonunda yapılır.
 
+**Durum (30 Aralık 2026):** D aşamasının (2.6 - 2.9 ve 2.11) kodu `fix/platform/web` dalında. Testler geçti: web 103, catalog 111, encoding 48. Web lint 0 hata, `tsc` temiz. Mac'te Docker'da ve headless Chrome ile denendi. `test-e2e.sh` 40/40, `upload-test-video.sh` 20/20, `test-streaming.sh` 23/23, `test-search.sh` 32/32.
+
+Tarayıcıda denenenler:
+
+- [x] Yeni kayıt olan `Free` kullanıcı videoda 403 alıyor, abone oluyor (rol yaklaşık 5 saniyede geliyor) ve çıkış yapmadan videoyu oynatıyor. Plan yükseltmede de rol ve token yenileniyor (2.6).
+- [x] `Jwt__ExpiresInMinutes: "1"` ile: duraklatılmış videoda süre doldu, indirilmemiş bir yere sarıldı. Parçalar 401 aldı, token bir kez yenilendi, video 2,7 saniyede oynadı. Oynarken süresi dolan video takılmadı, ama test videosu kısa olduğu için o sırada tamamı inmişti (2.7).
+- [x] Geri tuşu ve hemen dönüş, oynatıcıdaki geri düğmesi, sekmeyi kapatma ve F5: dördünde de video 1 saniye farkla kaldığı yerden açılıyor. Başa sarıp çıkınca baştan açılıyor (2.8).
+- [x] Film sayfasındaki `Science Fiction` bağlantısı dolu bir tür sayfası açıyor, dizi kartı `/series/{id}`'ye gidiyor (2.9).
+- [x] Dört video birlikte yüklendi: liste 2 `queued`, 2 `processing` gösterdi ve sayfa yenilenmeden hepsi `completed` oldu. Kuyruk doluyken `encoding-service` durdurulup başlatıldı: dört iş de kuyruğa döndü ve tamamlandı, DLQ boş kaldı (2.11).
+
+Bu aşamada bulunan ve düzeltilen:
+
+- Kapak ve banner'lar hiç görünmüyordu: Next.js görselleri sunucuda işliyor ve ayarda tanımlı olmayan adresleri reddediyordu; kırık resim kalıyordu. `web/next.config.ts` `images.unoptimized`; yeni `web/src/components/ui/cover-image.tsx` görsel yüklenemezse içeriğin adını gösteriyor. Örnek içeriğin `cdn.streamvault.io` adresleri gerçek değil, bu yüzden örneklerde kapak yerine ad görünür.
+- hls.js 401 alan parçayı kendi içinde yaklaşık 30 saniye yeniden deniyor, token ancak ondan sonra yenileniyordu. Artık ilk 401'de yenileniyor (2.7).
+
+Bulunan ve açık kalan:
+
+- [ ] Aynı içeriğe daha düşük çözünürlüklü bir video yeniden yüklenince eski kalite klasörleri MinIO'da kalıyor (`services/encoding-service/src/pipeline/uploader.rs`). Manifest klasörleri listelediği için oynatıcıya eski ve yeni video birlikte sunuluyor.
+- [ ] `services/streaming-service/internal/handler/info.go`: `durationSeconds` videonun süresini değil, encode'un kaç saniye sürdüğünü dönüyor. Web bu alanı göstermiyor.
+
 ### 2.1 user-service entegrasyon testlerini düzelt
 
 **Boyut:** S · **Dal:** `fix/user-service/integration-test-config` · **Bağımlılık:** 1.5, 3.3, 3.4 (en sonda)
@@ -584,10 +604,10 @@ export function refreshSession(): Promise<string> {
 **Sorun:** Mutation'lar yalnızca query'leri yeniliyor (`web/src/lib/hooks/use-subscription.ts:46-65`). JWT eski rolü taşıdığı için streaming 403 veriyor (`services/streaming-service/internal/middleware/subscription.go:12-26`).
 
 **Yapılacaklar**
-- [ ] `web/src/lib/api/auth.ts`: `getCurrentUser()` (`GET /api/users/me`) ekle.
-- [ ] `web/src/lib/hooks/use-subscription.ts`: subscribe, changePlan, cancel sonrası beklenen rol gelene kadar `/me`'yi sınırlı sayıda sorgula (rol RabbitMQ ile eşitleniyor), sonra `refreshSession()` çağır ve store'daki `user` ile `subscriptionTier`'ı güncelle.
-- [ ] Süre dolarsa yine refresh et ve kullanıcıya "birazdan güncellenecek" mesajı göster (`web/messages/en.json`, `web/messages/tr.json`).
-- [ ] 4.8 iptali dönem sonuna erteleyince cancel'da rol beklenmez; sadece refresh kalır.
+- [x] `web/src/lib/api/auth.ts`: `getCurrentUser()` (`GET /api/users/me`) ekle.
+- [x] `web/src/lib/hooks/use-subscription.ts`: subscribe, changePlan, cancel sonrası beklenen rol gelene kadar `/me`'yi sınırlı sayıda sorgula (rol RabbitMQ ile eşitleniyor), sonra `refreshSession()` çağır ve store'daki `user` ile `subscriptionTier`'ı güncelle.
+- [x] Süre dolarsa yine refresh et ve kullanıcıya "birazdan güncellenecek" mesajı göster (`web/messages/en.json`, `web/messages/tr.json`).
+- [x] 4.8 iptali dönem sonuna erteleyince cancel'da rol beklenmez; sadece refresh kalır.
 
 **Test:** `web/src/lib/hooks/use-subscription.test.ts` (yeni): `Subscribe — rol güncellenince — token yenilenir`.
 
@@ -600,9 +620,9 @@ export function refreshSession(): Promise<string> {
 **Sorun:** Token effect başında okunup closure'da kalıyor (`web/src/lib/hooks/use-hls-player.ts:50-59`). Süre dolunca segmentler 401 alıyor ve `:72-73` sonsuza kadar `startLoad()` deniyor.
 
 **Yapılacaklar**
-- [ ] `use-hls-player.ts:54-58`: token'ı `xhrSetup` içinde her istekte store'dan oku.
-- [ ] `:69-81`: `data.response?.code === 401` ise `refreshSession()` sonrası devam et. Manifest yüklenemediyse `loadSource`, aksi halde `startLoad`.
-- [ ] Ağ hatasında en çok 3 deneme yap, sonra `fatal` göster. Başarılı fragment sayacı sıfırlar.
+- [x] `use-hls-player.ts:54-58`: token'ı `xhrSetup` içinde her istekte store'dan oku.
+- [x] `:69-81`: `data.response?.code === 401` ise `refreshSession()` sonrası devam et. Manifest yüklenemediyse `loadSource`, aksi halde `startLoad`.
+- [x] Ağ hatasında en çok 3 deneme yap, sonra `fatal` göster. Başarılı fragment sayacı sıfırlar.
 
 **Test:** `web/src/lib/hooks/use-hls-player.test.ts` (yeni, `hls.js` mock): `Segment — 401 — token yenilenip devam eder`.
 
@@ -615,9 +635,9 @@ export function refreshSession(): Promise<string> {
 **Sorun:** Unmount effect'i ilk render'ın closure'ını çağırıyor; orada `duration` 0 (`web/src/lib/hooks/use-player.ts:24-25,59-64`). Ayrıca parent'taki `reset()` (`web/src/components/player/video-player.tsx:96-99`) store'u sıfırlıyor, bu yüzden çıkışta store okumak da yetmez.
 
 **Yapılacaklar**
-- [ ] `use-player.ts`: `usePlayerStore.subscribe` ile son geçerli (`> 0`) konum ve süreyi ref'te tut. Kayıt bu ref'i okusun; cleanup `contentId`'ye bağlı olsun.
-- [ ] `web/src/lib/api/streaming.ts`: `fetch(..., { keepalive: true })` kullanan `saveProgressOnExit` ekle. `web/src/components/player/progress-tracker.tsx:28-37` `beforeunload`'da bunu kullansın.
-- [ ] `progress-tracker.tsx:20-25`: resume seek'i içerik başına bir kez yap; refetch videoyu geri sarmasın.
+- [x] `use-player.ts`: `usePlayerStore.subscribe` ile son geçerli (`> 0`) konum ve süreyi ref'te tut. Kayıt bu ref'i okusun; cleanup `contentId`'ye bağlı olsun.
+- [x] `web/src/lib/api/streaming.ts`: `fetch(..., { keepalive: true })` kullanan `saveProgressOnExit` ekle. `web/src/components/player/progress-tracker.tsx:28-37` `beforeunload`'da bunu kullansın.
+- [x] `progress-tracker.tsx:20-25`: resume seek'i içerik başına bir kez yap; refetch videoyu geri sarmasın.
 
 **Test:** `web/src/lib/hooks/use-player.test.ts` (yeni): `Unmount — store sıfırlanmış — son konum kaydedilir`.
 
@@ -630,10 +650,11 @@ export function refreshSession(): Promise<string> {
 **Sorun:** Üç ayrı hata var. Seed script içeriğe Türkçe slug yazıyor (`bilim-kurgu`, `scripts/seed-catalog.sh`), filtre ise İngilizce genre adıyla arıyor (`services/catalog-service/src/CatalogService.Application/Queries/GetByGenre/GetByGenreHandler.cs`, `services/catalog-service/src/CatalogService.Infrastructure/Seed/CatalogSeeder.cs:40-56`). Web `/genres/{slug}/content` çağırıyor (`web/src/lib/api/catalog.ts:47-56`). Backend'de yalnızca `/genres/{slug}` var ve `{ genre, content }` dönüyor (`services/catalog-service/src/CatalogService.Api/Controllers/GenresController.cs:64-97`). Ayrıca `contentType` sayı olarak serialize ediliyor, web ise `'Series'` bekliyor (`web/src/components/browse/content-card.tsx:39`).
 
 **Yapılacaklar**
-- [ ] `catalog.ts:47-56`: URL'yi `/api/catalog/genres/${slug}` yap, `response.data.content` döndür.
-- [ ] `services/catalog-service/src/CatalogService.Domain/Enums/ContentType.cs`: `[JsonConverter(typeof(JsonStringEnumConverter))]` ekle (`services/catalog-service/src/CatalogService.Domain/Enums/MaturityRating.cs:5` gibi).
-- [ ] `scripts/seed-catalog.sh` ve `scripts/test-search.sh:405`: `genres` değerlerini seed'deki adlara çevir (`bilim-kurgu` → `Science Fiction`, `dram` → `Drama` vb.).
-- [ ] Mevcut lokal veride eski değerler kalır: `movies` ve `series` içindeki `genres` alanını güncelle veya bu iki collection'ı silip yeniden seed et.
+- [x] `catalog.ts:47-56`: URL'yi `/api/catalog/genres/${slug}` yap, `response.data.content` döndür.
+- [x] `services/catalog-service/src/CatalogService.Domain/Enums/ContentType.cs`: `[JsonConverter(typeof(JsonStringEnumConverter))]` ekle (`services/catalog-service/src/CatalogService.Domain/Enums/MaturityRating.cs:5` gibi).
+- [x] `scripts/seed-catalog.sh` ve `scripts/test-search.sh:405`: `genres` değerlerini seed'deki adlara çevir (`bilim-kurgu` → `Science Fiction`, `dram` → `Drama` vb.).
+- [x] Mevcut lokal veride eski değerler kalır: `movies` ve `series` içindeki `genres` alanını güncelle veya bu iki collection'ı silip yeniden seed et. (Mac'teki veri `CatalogSeeder`'dan geldiği için adlar zaten İngilizceydi.)
+- [x] Web tür bağlantısını addan üretiyor (`Science Fiction` → `science-fiction`), seed'deki slug ise `sci-fi` idi; sayfa boş açılıyordu. `CatalogSeeder.cs`'te slug `science-fiction` oldu. Seeder dolu veritabanına yazmadığı için eski veride bir kez: `db.genres.updateOne({ slug: 'sci-fi' }, { $set: { slug: 'science-fiction' } })`.
 
 **Test:** `services/catalog-service/tests/CatalogService.UnitTests`: `SerializeContentSummary_WithSeries_ReturnsStringContentType`.
 
@@ -659,10 +680,11 @@ export function refreshSession(): Promise<string> {
 **Sorun:** Servis `queued` ve `cancelled` dönüyor (`services/encoding-service/src/domain/status.rs:7-13`), web `pending` bekliyor. Kuyruktaki job'ın çevirisi yok ve liste yenilenmiyor (`web/src/lib/hooks/use-admin.ts:65,78`). Catalog `videoStatus` sorunu 4.4'te.
 
 **Yapılacaklar**
-- [ ] `web/src/lib/types/encoding.ts:15,37-49`: `status` tipini `queued | processing | completed | failed | cancelled` yap, map'leri güncelle.
-- [ ] `use-admin.ts:65,78`, `web/src/components/admin/encoding-status.tsx:17`, `web/src/components/admin/recent-jobs.tsx:14-19`: `pending` yerine `queued`, `cancelled` ekle.
-- [ ] `web/messages/en.json`, `web/messages/tr.json` (`admin.encoding`): `queued`, `cancelled` ekle, `pending` sil.
-- [ ] `web/src/lib/types/streaming.ts:12`: tipi `'Ready' | 'Pending'` yap (`services/streaming-service/internal/handler/info.go:54`). `web/src/components/player/video-player.tsx:130-136` ölü dalını sil; `Pending` mevcut `notReady` mesajını gösterir.
+- [x] `web/src/lib/types/encoding.ts:15,37-49`: `status` tipini `queued | processing | completed | failed | cancelled` yap, map'leri güncelle.
+- [x] `use-admin.ts:65,78`, `web/src/components/admin/encoding-status.tsx:17`, `web/src/components/admin/recent-jobs.tsx:14-19`: `pending` yerine `queued`, `cancelled` ekle.
+- [x] `web/messages/en.json`, `web/messages/tr.json` (`admin.encoding`): `queued`, `cancelled` ekle, `pending` sil.
+- [x] `web/src/lib/types/streaming.ts:12`: tipi `'Ready' | 'Pending'` yap (`services/streaming-service/internal/handler/info.go:54`). `web/src/components/player/video-player.tsx:130-136` ölü dalını sil; `Pending` mevcut `notReady` mesajını gösterir.
+- [x] Servis `queued` durumunu hiç yazmıyordu: kayıt ancak iş başlayınca oluşuyor, sıradaki işler listede görünmüyordu. `services/encoding-service/src/messaging/consumer.rs`: iş boş yer beklemeden önce `mark_queued` çağrılır, `orchestrator.rs` onu `queued` olarak kaydeder. `services/encoding-service/config.toml`: `prefetch` 2 → 10 (aynı anda çalışan iş sayısı yine 2). Bekleyen mesajlar onaysız durduğu için 5.10'daki `consumer-timeout` policy'si buraya alındı. Servis kapanırken veya bağlantı kopunca yalnız çalışan işler biter, bekleyenler kuyruğa döner.
 
 **Test:** `npx tsc --noEmit`; `web/src/components/admin/encoding-status.test.tsx` (yeni): `Liste — queued job — çeviri görünür`.
 
@@ -707,7 +729,7 @@ Denemede bulunan ve düzeltilen:
 
 Denemede bulunan ve açık kalan:
 
-- [ ] `web/src/components/admin/admin-guard.tsx`: admin sayfası yenilenince ya da adresi doğrudan açılınca `/browse`'a atıyor, çünkü kontrol oturum bilgisi tarayıcıdan okunmadan çalışıyor. Menüden gidilince çalışıyor.
+- [x] `web/src/components/admin/admin-guard.tsx`: admin sayfası yenilenince ya da adresi doğrudan açılınca `/browse`'a atıyordu, çünkü kontrol oturum bilgisi tarayıcıdan okunmadan çalışıyordu. D aşamasında düzeldi.
 - [x] Plan özellikleri abonelik sayfasında ham JSON olarak görünüyordu (`["Ad-supported"`). Event aşamasında düzeldi.
 
 Bilinen sınırlar:
@@ -1405,7 +1427,7 @@ func (c *Conn) Channel() (*amqp.Channel, error) {
 **Yapılacaklar**
 - [ ] `transcoder.rs`: semaphore `Transcoder` alanı olsun. `services/encoding-service/config.toml` `[encoding]`: `max_concurrent_ffmpeg = 2`, `ffmpeg_timeout_secs = 3600`. `EncodingConfig` (`services/encoding-service/src/config.rs:58-63`, doğrulama `:128`), `Transcoder::new` (`services/encoding-service/src/pipeline/orchestrator.rs:48`) ve test config'i (`orchestrator.rs:289`) güncellenir. 1.4 henüz birleşmediyse `set_default` da ekle.
 - [ ] Hata mesajında stderr'in başını değil sonunu tut (`transcoder.rs:298`).
-- [ ] `infrastructure/rabbitmq/definitions.json:474` `policies`: `encoding.jobs` için `"consumer-timeout": 14400000`. Queue argümanı değişmediği için queue silmek gerekmez.
+- [x] `infrastructure/rabbitmq/definitions.json:474` `policies`: `encoding.jobs` için `"consumer-timeout"`. Queue argümanı değişmediği için queue silmek gerekmez. 2.11 ile yapıldı; süre 4 değil 24 saat (`86400000`), çünkü 10 mesaj 2 yer için sırada bekliyor.
 - [ ] `transcoder.rs:64-129`: `tokio::spawn` yerine `JoinSet` (future düşünce ffmpeg de ölsün); sonuçları kalite sırasına göre diz. `services/encoding-service/src/messaging/consumer.rs:414`: shutdown gelince job future'ını bırak, `requeue: true` nack yap.
 - [ ] `docker-compose.yml` encoding servisine `stop_grace_period: 90s`.
 
