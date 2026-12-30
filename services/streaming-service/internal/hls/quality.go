@@ -28,6 +28,13 @@ func FilterByTier(tier string, available []QualityProfile) []QualityProfile {
 	return filtered
 }
 
+// IsAllowed reports whether the tier may play the quality with the given label.
+// Unknown labels are refused.
+func IsAllowed(tier, label string) bool {
+	profile := ProfileByLabel(label)
+	return profile != nil && tierToLevel(profile.MinTier) <= tierToLevel(tier)
+}
+
 func tierToLevel(tier string) int {
 	switch strings.ToLower(tier) {
 	case "admin", "premium", "subscription_tier_premium":

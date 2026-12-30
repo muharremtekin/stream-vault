@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 
 interface ErrorPageProps {
@@ -25,12 +26,12 @@ export default function ErrorPage({ reset }: ErrorPageProps) {
         >
           {t('tryAgain')}
         </button>
-        <a
+        <Link
           href="/"
           className="rounded-md border border-border bg-card px-6 py-2 text-sm font-semibold text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
           {t('goHome')}
-        </a>
+        </Link>
       </div>
     </div>
   );

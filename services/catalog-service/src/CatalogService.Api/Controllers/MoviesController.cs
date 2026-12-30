@@ -1,4 +1,5 @@
 using AutoMapper;
+using CatalogService.Api.Filters;
 using CatalogService.Application.Commands.CreateMovie;
 using CatalogService.Application.DTOs;
 using CatalogService.Application.Interfaces;
@@ -78,6 +79,8 @@ public class MoviesController : ControllerBase
     /// Creates a new movie (admin only).
     /// </summary>
     [HttpPost]
+    [AdminOnly]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(object), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> CreateMovie(

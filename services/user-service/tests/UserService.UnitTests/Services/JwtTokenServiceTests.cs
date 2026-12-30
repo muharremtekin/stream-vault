@@ -1,5 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using UserService.Domain.Entities;
@@ -139,13 +141,36 @@ public class JwtTokenServiceTests : IDisposable
         var refreshToken = await _tokenService.GenerateRefreshTokenAsync(user);
 
         // Assert
-        var storedToken = _context.RefreshTokens.FirstOrDefault(rt => rt.Token == refreshToken);
+        var storedToken = _context.RefreshTokens.FirstOrDefault(rt => rt.Token == Sha256(refreshToken));
         Assert.NotNull(storedToken);
         Assert.Equal(user.Id, storedToken.UserId);
         Assert.False(storedToken.IsRevoked);
         Assert.True(storedToken.ExpiresAt > DateTime.UtcNow.AddDays(2));
         Assert.True(storedToken.ExpiresAt <= DateTime.UtcNow.AddDays(3).AddMinutes(1));
     }
+
+    [Fact]
+    public async Task GenerateRefreshTokenAsync_StoresHashOnly()
+    {
+        var refreshToken = await _tokenService.GenerateRefreshTokenAsync(new User { Id = Guid.NewGuid() });
+
+        var stored = Assert.Single(_context.RefreshTokens);
+        Assert.NotEqual(refreshToken, stored.Token);
+        Assert.Equal(Sha256(refreshToken), stored.Token);
+    }
+
+    [Fact]
+    public async Task ConsumeRefreshTokenAsync_WithStoredHash_ReturnsNull()
+    {
+        await _tokenService.GenerateRefreshTokenAsync(new User { Id = Guid.NewGuid() });
+
+        var consumed = await _tokenService.ConsumeRefreshTokenAsync(_context.RefreshTokens.Single().Token);
+
+        Assert.Null(consumed);
+    }
+
+    private static string Sha256(string token) =>
+        Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 
     [Fact]
     public void GenerateAccessToken_WithCustomExpiration_ShouldMatchReportedLifetime()
@@ -183,7 +208,7 @@ public class JwtTokenServiceTests : IDisposable
         var consumedUserId = await _tokenService.ConsumeRefreshTokenAsync(refreshToken);
 
         Assert.Equal(user.Id, consumedUserId);
-        Assert.True(_context.RefreshTokens.Single(rt => rt.Token == refreshToken).IsRevoked);
+        Assert.True(_context.RefreshTokens.Single(rt => rt.Token == Sha256(refreshToken)).IsRevoked);
     }
 
     [Fact]

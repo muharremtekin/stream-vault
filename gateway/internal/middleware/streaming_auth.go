@@ -12,12 +12,12 @@ var adminPrefixes = []string{
 }
 
 // StreamingAuth returns middleware that enforces Admin role checks on
-// privileged routes such as video upload and encoding job management.
-// Routes that do not match any admin prefix pass through unchanged.
+// privileged routes: video upload, encoding job management and catalog writes.
+// It must run after Auth, which sets the role from the token.
 func StreamingAuth() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if requiresAdmin(r.URL.Path) {
+			if requiresAdmin(r.Method, r.URL.Path) {
 				role := r.Header.Get("X-User-Role")
 				if role != "Admin" {
 					WriteErrorResponse(w, http.StatusForbidden, "admin access required")
@@ -30,12 +30,18 @@ func StreamingAuth() func(http.Handler) http.Handler {
 	}
 }
 
-// requiresAdmin checks whether the given path matches any admin-only prefix.
-func requiresAdmin(path string) bool {
-	for _, prefix := range adminPrefixes {
-		if strings.HasPrefix(path, prefix) {
-			return true
-		}
+// requiresAdmin checks whether the request is limited to the Admin role.
+func requiresAdmin(method, path string) bool {
+	if hasAnyPrefix(path, adminPrefixes) {
+		return true
 	}
-	return false
+	if !strings.HasPrefix(path, "/api/catalog") {
+		return false
+	}
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return false
+	default:
+		return true
+	}
 }

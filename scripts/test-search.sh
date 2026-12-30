@@ -9,8 +9,13 @@
 
 set -euo pipefail
 
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/lib-env.sh
+source "$ROOT_DIR/scripts/lib-env.sh"
+load_env_file "${ENV_FILE:-$ROOT_DIR/.env}"
+
 API_URL="${API_URL:-http://localhost:8081}"
-SEED_PASSWORD="${SEED_PASSWORD:-SeedPass123@}"
+: "${SEED_DEMO_PASSWORD:?set SEED_DEMO_PASSWORD in the environment or in .env}"
 
 PASS=0
 FAIL=0
@@ -40,15 +45,17 @@ section() {
   echo -e "${CYAN}[$1]${NC}"
 }
 
-# Helper: login and return token
+# Helper: log in and store the token in the variable named by the third argument.
+# Not called as $(login_as ...): a subshell would lose the PASS and FAIL counts.
 login_as() {
   local EMAIL=$1
   local LABEL=$2
+  local TOKEN_VAR=$3
 
   local RESP
   RESP=$(curl -s -w "\n%{http_code}" -X POST "${API_URL}/api/auth/login" \
     -H "Content-Type: application/json" \
-    -d "{\"email\": \"${EMAIL}\", \"password\": \"${SEED_PASSWORD}\"}")
+    -d "{\"email\": \"${EMAIL}\", \"password\": \"${SEED_DEMO_PASSWORD}\"}")
 
   local STATUS
   STATUS=$(echo "$RESP" | tail -1)
@@ -56,11 +63,11 @@ login_as() {
   BODY=$(echo "$RESP" | sed '$d')
 
   if [ "$STATUS" = "200" ]; then
-    echo "$BODY" | jq -r '.accessToken'
+    printf -v "$TOKEN_VAR" '%s' "$(echo "$BODY" | jq -r '.accessToken')"
     pass "${LABEL} login -> 200"
   else
+    printf -v "$TOKEN_VAR" '%s' ""
     fail "${LABEL} login -> HTTP ${STATUS} (expected 200)"
-    echo ""
   fi
 }
 
@@ -78,7 +85,7 @@ done
 # ── Setup — Login ────────────────────────────────────────
 section "Setup — Login"
 
-TOKEN=$(login_as "admin@streamvault.com" "Admin")
+login_as "admin@streamvault.com" "Admin" TOKEN
 
 if [ -z "$TOKEN" ]; then
   echo "ERROR: Admin login failed. Aborting."

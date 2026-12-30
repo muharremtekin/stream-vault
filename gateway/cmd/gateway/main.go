@@ -117,20 +117,22 @@ func main() {
 		log.Warn().Err(err).Msg("redis unavailable, rate limiting disabled")
 		rateLimitMiddleware = middleware.NewNoOpRateLimiter()
 	} else {
+		rl.SetAuthLimit(cfg.RateLimit.AuthRequestsPerSecond, cfg.RateLimit.AuthBurst)
 		rateLimiter = rl
 		defer rateLimiter.Close()
 		rateLimitMiddleware = rateLimiter.Middleware()
 	}
 
 	// ---- Middleware Chain ----
-	// Order: recovery -> correlation -> logging -> cors -> ratelimit -> auth -> proxy
+	// Order: recovery -> correlation -> logging -> cors -> path check -> ratelimit -> auth -> proxy
 	// The outermost middleware executes first.
 	handler := applyMiddleware(topMux,
 		middleware.Recovery(),
 		middleware.CorrelationID(),
 		metrics.Middleware(),
 		middleware.Logging(),
-		middleware.CORS(middleware.DefaultCORSOptions()),
+		middleware.CORS(middleware.DefaultCORSOptions(cfg.CORS.AllowedOrigins)),
+		middleware.RejectDotSegments(),
 		rateLimitMiddleware,
 		middleware.Auth(cfg.JWT.Secret, cfg.JWT.Issuer),
 		middleware.StreamingAuth(),

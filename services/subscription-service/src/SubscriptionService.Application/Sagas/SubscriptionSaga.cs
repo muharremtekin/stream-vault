@@ -10,6 +10,8 @@ namespace SubscriptionService.Application.Sagas;
 
 public class SubscriptionSaga
 {
+    private static readonly TimeSpan StalePendingAge = TimeSpan.FromMinutes(5);
+
     private readonly IPlanRepository _planRepository;
     private readonly ISubscriptionRepository _subscriptionRepository;
     private readonly IPaymentRepository _paymentRepository;
@@ -49,19 +51,21 @@ public class SubscriptionSaga
         Guid userId,
         Guid planId,
         string cardNumber,
+        string? idempotencyKey,
         CancellationToken cancellationToken)
     {
         _logger.LogInformation(
             "Starting CreateSubscription saga for user {UserId} on plan {PlanId}",
             userId, planId);
 
-        var plan = await ValidatePlanAsync(userId, planId, cancellationToken);
+        var storedKey = idempotencyKey is null ? null : $"{userId}:{idempotencyKey}";
+        var plan = await ValidatePlanAsync(userId, planId, storedKey, cancellationToken);
 
         var sagaData = new CreateSubscriptionSagaData
         {
             UserId = userId,
             PlanId = planId,
-            CardNumber = cardNumber
+            CardLastFour = CardNumberMask.LastFour(cardNumber)
         };
 
         var saga = new SagaState
@@ -69,7 +73,8 @@ public class SubscriptionSaga
             SagaType = "CreateSubscription",
             CurrentStep = SagaStep.ValidatePlan,
             Status = SagaStatus.InProgress,
-            StateData = JsonSerializer.Serialize(sagaData)
+            StateData = JsonSerializer.Serialize(sagaData),
+            IdempotencyKey = storedKey
         };
 
         var pendingPhaseCommitted = false;
@@ -80,8 +85,11 @@ public class SubscriptionSaga
                 saga, sagaData, plan, cancellationToken);
             pendingPhaseCommitted = true;
 
+            // From the charge on, an aborted request must not stop the saving or the refund.
+            cancellationToken = CancellationToken.None;
+
             var paymentResult = await _paymentGateway.ChargeAsync(
-                sagaData.CardNumber,
+                cardNumber,
                 plan.PriceMonthly,
                 "TRY",
                 cancellationToken);
@@ -98,6 +106,10 @@ public class SubscriptionSaga
 
                 throw new PaymentFailedException(paymentResult.FailureReason ?? "Payment declined");
             }
+
+            // Set right away so that compensation refunds the charge whatever fails next.
+            sagaData.TransactionId = paymentResult.TransactionId;
+            saga.StateData = JsonSerializer.Serialize(sagaData);
 
             await FinalizeSuccessfulSubscriptionPhaseAsync(
                 saga,
@@ -131,6 +143,10 @@ public class SubscriptionSaga
                     saga, sagaData, cancellationToken);
             }
 
+            // Stays a 409; compensation has already returned any charge.
+            if (ex is ActiveSubscriptionExistsException or IdempotencyConflictException)
+                throw;
+
             throw new PaymentFailedException(
                 $"Subscription creation failed at {saga.CurrentStep}: {ex.Message}");
         }
@@ -139,8 +155,15 @@ public class SubscriptionSaga
     private async Task<Plan> ValidatePlanAsync(
         Guid userId,
         Guid planId,
+        string? storedKey,
         CancellationToken cancellationToken)
     {
+        if (storedKey is not null
+            && await _sagaRepository.ExistsByIdempotencyKeyAsync(storedKey, cancellationToken))
+        {
+            throw new IdempotencyConflictException();
+        }
+
         var plan = await _planRepository.GetByIdAsync(planId, cancellationToken);
 
         if (plan is null || !plan.IsActive)
@@ -151,6 +174,16 @@ public class SubscriptionSaga
 
         if (existingSub is not null)
             throw new ActiveSubscriptionExistsException(userId);
+
+        // A process that died mid-payment leaves a pending row that would block the user for good.
+        var pending = await _subscriptionRepository.GetPendingByUserIdAsync(userId, cancellationToken);
+
+        if (pending is not null && pending.CreatedAt < DateTime.UtcNow - StalePendingAge)
+        {
+            pending.Status = SubscriptionStatus.Failed;
+            await _subscriptionRepository.UpdateAsync(pending, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
 
         return plan;
     }
@@ -210,7 +243,7 @@ public class SubscriptionSaga
             Status = PaymentStatus.Failed,
             TransactionId = paymentResult.TransactionId,
             FailureReason = paymentResult.FailureReason,
-            CardLastFour = sagaData.CardNumber.Replace(" ", "").Replace("-", "")[^4..]
+            CardLastFour = sagaData.CardLastFour
         };
 
         await _paymentRepository.AddAsync(payment, cancellationToken);
@@ -259,7 +292,7 @@ public class SubscriptionSaga
             Status = PaymentStatus.Succeeded,
             TransactionId = paymentResult.TransactionId,
             FailureReason = paymentResult.FailureReason,
-            CardLastFour = sagaData.CardNumber.Replace(" ", "").Replace("-", "")[^4..]
+            CardLastFour = sagaData.CardLastFour
         };
         await _paymentRepository.AddAsync(payment, cancellationToken);
         sagaData.PaymentId = payment.Id;

@@ -30,14 +30,14 @@ echo ""
 
 declare -A USER_IDS
 USERS=("premium@streamvault.com" "standard@streamvault.com" "basic@streamvault.com" "free@streamvault.com")
-PASSWORD="SeedPass123@"
+: "${SEED_DEMO_PASSWORD:?set SEED_DEMO_PASSWORD in the environment or in .env}"
 
 echo "[1/4] Fetching user IDs..."
 
 for email in "${USERS[@]}"; do
   response=$(curl -sf -X POST "$API_URL/api/auth/login" \
     -H "Content-Type: application/json" \
-    -d "{\"email\": \"$email\", \"password\": \"$PASSWORD\"}" 2>/dev/null || true)
+    -d "{\"email\": \"$email\", \"password\": \"$SEED_DEMO_PASSWORD\"}" 2>/dev/null || true)
 
   if [ -z "$response" ]; then
     echo "   WARNING: Could not login as $email, skipping"

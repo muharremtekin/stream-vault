@@ -13,10 +13,13 @@ import {
   getInvoices,
 } from '@/lib/api/subscription';
 import { useAuthStore } from '@/lib/stores/auth-store';
+import { getErrorStatus } from '@/lib/utils/error';
 import type {
   CreateSubscriptionRequest,
   ChangePlanRequest,
 } from '@/lib/types/subscription';
+
+type WithIdempotencyKey<T> = T & { idempotencyKey: string };
 
 export function useSubscription() {
   const queryClient = useQueryClient();
@@ -43,18 +46,30 @@ export function useSubscription() {
     }
   }, [subscriptionQuery.data, setSubscriptionTier]);
 
+  // The payment may have gone through without us hearing of it, so look again
+  const refreshAfterUnclearResult = (error: unknown) => {
+    const status = getErrorStatus(error);
+    if (status === undefined || status === 409 || status >= 500) {
+      queryClient.invalidateQueries({ queryKey: ['subscription'] });
+    }
+  };
+
   const subscribeMutation = useMutation({
-    mutationFn: (data: CreateSubscriptionRequest) => subscribe(data),
+    mutationFn: ({ idempotencyKey, ...data }: WithIdempotencyKey<CreateSubscriptionRequest>) =>
+      subscribe(data, idempotencyKey),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['subscription'] });
     },
+    onError: refreshAfterUnclearResult,
   });
 
   const changePlanMutation = useMutation({
-    mutationFn: (data: ChangePlanRequest) => changePlan(data),
+    mutationFn: ({ idempotencyKey, ...data }: WithIdempotencyKey<ChangePlanRequest>) =>
+      changePlan(data, idempotencyKey),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['subscription'] });
     },
+    onError: refreshAfterUnclearResult,
   });
 
   const cancelMutation = useMutation({

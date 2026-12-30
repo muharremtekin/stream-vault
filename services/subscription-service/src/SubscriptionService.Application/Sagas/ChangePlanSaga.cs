@@ -46,6 +46,7 @@ public class ChangePlanSaga
         Guid subscriptionId,
         Guid newPlanId,
         string cardNumber,
+        string? idempotencyKey,
         CancellationToken cancellationToken)
     {
         _logger.LogInformation(
@@ -53,7 +54,7 @@ public class ChangePlanSaga
             subscriptionId, newPlanId);
 
         var (subscription, oldPlan, newPlan) = await ValidateChangeAsync(
-            subscriptionId, newPlanId, cancellationToken);
+            subscriptionId, newPlanId, idempotencyKey, cancellationToken);
 
         var isUpgrade = newPlan.PriceMonthly > oldPlan.PriceMonthly;
         var remainingDays = (decimal)(subscription.PeriodEnd - DateTime.UtcNow).TotalDays;
@@ -66,7 +67,7 @@ public class ChangePlanSaga
             SubscriptionId = subscriptionId,
             OldPlanId = oldPlan.Id,
             NewPlanId = newPlanId,
-            CardNumber = cardNumber,
+            CardLastFour = CardNumberMask.LastFour(cardNumber),
             PriceDifference = priceDifference,
             IsUpgrade = isUpgrade
         };
@@ -76,7 +77,8 @@ public class ChangePlanSaga
             SagaType = "ChangePlan",
             CurrentStep = SagaStep.ValidateChange,
             Status = SagaStatus.InProgress,
-            StateData = JsonSerializer.Serialize(sagaData)
+            StateData = JsonSerializer.Serialize(sagaData),
+            IdempotencyKey = StoredKey(subscription.UserId, idempotencyKey)
         };
 
         var prePaymentPhaseCommitted = false;
@@ -94,8 +96,11 @@ public class ChangePlanSaga
                 await _unitOfWork.SaveChangesAsync(cancellationToken);
                 prePaymentPhaseCommitted = true;
 
+                // From the charge on, an aborted request must not stop the saving or the refund.
+                cancellationToken = CancellationToken.None;
+
                 paymentResult = await _paymentGateway.ChargeAsync(
-                    sagaData.CardNumber,
+                    cardNumber,
                     sagaData.PriceDifference,
                     "TRY",
                     cancellationToken);
@@ -107,6 +112,10 @@ public class ChangePlanSaga
 
                     throw new PaymentFailedException(paymentResult.FailureReason ?? "Payment declined");
                 }
+
+                // Set right away so that compensation refunds the charge whatever fails next.
+                sagaData.TransactionId = paymentResult.TransactionId;
+                saga.StateData = JsonSerializer.Serialize(sagaData);
             }
 
             await FinalizePlanChangePhaseAsync(
@@ -143,6 +152,10 @@ public class ChangePlanSaga
                     saga, sagaData, cancellationToken);
             }
 
+            // Stays a 409; compensation has already returned any charge.
+            if (ex is IdempotencyConflictException)
+                throw;
+
             throw new PaymentFailedException(
                 $"Plan change failed at {saga.CurrentStep}: {ex.Message}");
         }
@@ -151,6 +164,7 @@ public class ChangePlanSaga
     private async Task<(Subscription subscription, Plan oldPlan, Plan newPlan)> ValidateChangeAsync(
         Guid subscriptionId,
         Guid newPlanId,
+        string? idempotencyKey,
         CancellationToken cancellationToken)
     {
         var subscription = await _subscriptionRepository.GetByIdAsync(
@@ -158,6 +172,15 @@ public class ChangePlanSaga
 
         if (subscription is null)
             throw new SubscriptionNotFoundException(subscriptionId);
+
+        // Before the plan checks: a repeated request would otherwise fail as "already on this plan".
+        var storedKey = StoredKey(subscription.UserId, idempotencyKey);
+
+        if (storedKey is not null
+            && await _sagaRepository.ExistsByIdempotencyKeyAsync(storedKey, cancellationToken))
+        {
+            throw new IdempotencyConflictException();
+        }
 
         if (subscription.Status != SubscriptionStatus.Active)
             throw new InvalidOperationException("Only active subscriptions can change plans.");
@@ -172,6 +195,9 @@ public class ChangePlanSaga
 
         return (subscription, subscription.Plan, newPlan);
     }
+
+    private static string? StoredKey(Guid userId, string? idempotencyKey) =>
+        idempotencyKey is null ? null : $"{userId}:{idempotencyKey}";
 
     private async Task PersistFailedUpgradePaymentPhaseAsync(
         SagaState saga,
@@ -190,7 +216,7 @@ public class ChangePlanSaga
             Status = PaymentStatus.Failed,
             TransactionId = paymentResult.TransactionId,
             FailureReason = paymentResult.FailureReason,
-            CardLastFour = sagaData.CardNumber.Replace(" ", "").Replace("-", "")[^4..]
+            CardLastFour = sagaData.CardLastFour
         };
 
         await _paymentRepository.AddAsync(payment, cancellationToken);
@@ -231,7 +257,7 @@ public class ChangePlanSaga
                 Status = PaymentStatus.Succeeded,
                 TransactionId = paymentResult.TransactionId,
                 FailureReason = paymentResult.FailureReason,
-                CardLastFour = sagaData.CardNumber.Replace(" ", "").Replace("-", "")[^4..]
+                CardLastFour = sagaData.CardLastFour
             };
 
             await _paymentRepository.AddAsync(payment, cancellationToken);
@@ -248,7 +274,7 @@ public class ChangePlanSaga
                 Currency = "TRY",
                 Status = PaymentStatus.Succeeded,
                 TransactionId = $"credit_{Guid.NewGuid():N}",
-                CardLastFour = sagaData.CardNumber.Replace(" ", "").Replace("-", "")[^4..]
+                CardLastFour = sagaData.CardLastFour
             };
 
             await _paymentRepository.AddAsync(payment, cancellationToken);

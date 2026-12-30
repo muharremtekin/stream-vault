@@ -2,32 +2,13 @@ package middleware
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/alicebob/miniredis/v2"
 )
-
-func TestExtractClientIP_XForwardedFor(t *testing.T) {
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.Header.Set("X-Forwarded-For", "1.2.3.4, 5.6.7.8")
-
-	ip := extractClientIP(req)
-	if ip != "1.2.3.4" {
-		t.Errorf("expected '1.2.3.4', got %q", ip)
-	}
-}
-
-func TestExtractClientIP_XRealIP(t *testing.T) {
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.Header.Set("X-Real-IP", "10.0.0.1")
-
-	ip := extractClientIP(req)
-	if ip != "10.0.0.1" {
-		t.Errorf("expected '10.0.0.1', got %q", ip)
-	}
-}
 
 func TestExtractClientIP_RemoteAddr(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -36,26 +17,6 @@ func TestExtractClientIP_RemoteAddr(t *testing.T) {
 	ip := extractClientIP(req)
 	if ip != "192.168.1.1" {
 		t.Errorf("expected '192.168.1.1', got %q", ip)
-	}
-}
-
-func TestSplitFirst(t *testing.T) {
-	tests := []struct {
-		input string
-		sep   string
-		want  string
-	}{
-		{"a,b,c", ",", "a"},
-		{"single", ",", "single"},
-		{"first:second", ":", "first"},
-		{"", ",", ""},
-	}
-
-	for _, tt := range tests {
-		got := splitFirst(tt.input, tt.sep)
-		if got != tt.want {
-			t.Errorf("splitFirst(%q, %q) = %q, want %q", tt.input, tt.sep, got, tt.want)
-		}
 	}
 }
 
@@ -148,5 +109,82 @@ func TestNoOpRateLimiter_AlwaysAllows(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Errorf("request %d: expected 200, got %d", i+1, rec.Code)
 		}
+	}
+}
+
+func TestMiddleware_WithRotatingForwardedFor_StillLimits(t *testing.T) {
+	mr := miniredis.RunT(t)
+
+	rl, err := NewRateLimiter("redis://"+mr.Addr(), 1.0, 2)
+	if err != nil {
+		t.Fatalf("failed to create rate limiter: %v", err)
+	}
+	defer rl.Close()
+
+	handler := rl.Middleware()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	want := []int{http.StatusOK, http.StatusOK, http.StatusTooManyRequests}
+	for i, status := range want {
+		req := httptest.NewRequest(http.MethodGet, "/test", nil)
+		req.RemoteAddr = "10.0.0.3:1234"
+		req.Header.Set("X-Forwarded-For", fmt.Sprintf("1.2.3.%d", i))
+		req.Header.Set("X-Real-IP", fmt.Sprintf("1.2.4.%d", i))
+		rec := httptest.NewRecorder()
+
+		handler.ServeHTTP(rec, req)
+
+		if rec.Code != status {
+			t.Errorf("request %d: expected %d, got %d", i+1, status, rec.Code)
+		}
+	}
+}
+
+func TestMiddleware_LoginOverBurst_Returns429(t *testing.T) {
+	mr := miniredis.RunT(t)
+
+	rl, err := NewRateLimiter("redis://"+mr.Addr(), 100.0, 200)
+	if err != nil {
+		t.Fatalf("failed to create rate limiter: %v", err)
+	}
+	defer rl.Close()
+	rl.SetAuthLimit(0.2, 3)
+
+	handler := rl.Middleware()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	send := func(method, path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, nil)
+		req.RemoteAddr = "10.0.0.4:1234"
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Every credential endpoint shares one bucket.
+	for _, path := range []string{"/api/auth/login", "/api/auth/register", "/api/auth/refresh"} {
+		if rec := send(http.MethodPost, path); rec.Code != http.StatusOK {
+			t.Errorf("POST %s: expected 200, got %d", path, rec.Code)
+		}
+	}
+
+	// ASP.NET ignores case and a trailing slash, so neither may escape the limit.
+	for _, path := range []string{"/api/auth/login", "/api/auth/Login", "/api/auth/login/"} {
+		rec := send(http.MethodPost, path)
+		if rec.Code != http.StatusTooManyRequests {
+			t.Errorf("POST %s: expected 429, got %d", path, rec.Code)
+		}
+		if ra := rec.Header().Get("Retry-After"); ra != "5" {
+			t.Errorf("POST %s: expected Retry-After '5', got %q", path, ra)
+		}
+	}
+
+	// Logging out must stay possible, and other routes keep their own limit.
+	if rec := send(http.MethodPost, "/api/auth/logout"); rec.Code != http.StatusOK {
+		t.Errorf("POST /api/auth/logout: expected 200, got %d", rec.Code)
+	}
+	if rec := send(http.MethodGet, "/api/catalog/movies"); rec.Code != http.StatusOK {
+		t.Errorf("GET /api/catalog/movies: expected 200, got %d", rec.Code)
 	}
 }

@@ -4,6 +4,7 @@
 #
 # Prerequisites:
 #   - All services running via docker compose (user-service seeds admin on startup)
+#   - SEED_DEMO_PASSWORD set in the environment or in .env
 #   - Catalog seeded with at least one movie (seed-catalog.sh)
 #   - MINIO_ACCESS_KEY and MINIO_SECRET_KEY set in the environment or in .env
 
@@ -18,7 +19,7 @@ API_URL="${API_URL:-http://localhost:8081}"
 MINIO_URL="${MINIO_URL:-http://localhost:9000}"
 CONSUL_URL="${CONSUL_URL:-http://localhost:8500}"
 ADMIN_EMAIL="${ADMIN_EMAIL:-admin@streamvault.com}"
-ADMIN_PASSWORD="${ADMIN_PASSWORD:-SeedPass123@}"
+ADMIN_PASSWORD="${ADMIN_PASSWORD:-${SEED_DEMO_PASSWORD:?set SEED_DEMO_PASSWORD in the environment or in .env}}"
 VIDEO_PATH="${VIDEO_PATH:-docs/test-videos/video-5.mp4}"
 POLL_INTERVAL="${POLL_INTERVAL:-10}"
 POLL_TIMEOUT="${POLL_TIMEOUT:-600}"

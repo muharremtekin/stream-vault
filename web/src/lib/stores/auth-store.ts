@@ -3,6 +3,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 
+import { setAuthCookies, clearAuthCookies } from '@/lib/utils/cookies';
 import type { User, Profile } from '@/lib/types/auth';
 import type { SubscriptionTier } from '@/lib/types/common';
 
@@ -27,6 +28,8 @@ interface AuthState {
   logout: () => void;
 }
 
+const STORAGE_KEY = 'streamvault-auth';
+
 const initialState = {
   user: null,
   accessToken: null,
@@ -41,11 +44,16 @@ export const useAuthStore = create<AuthState>()(
     (set) => ({
       ...initialState,
 
-      setAuth: (user, accessToken, refreshToken) =>
-        set({ user, accessToken, refreshToken, subscriptionTier: user.role as SubscriptionTier }),
+      // proxy.ts only sees the cookie, so it changes together with the tokens
+      setAuth: (user, accessToken, refreshToken) => {
+        setAuthCookies(accessToken);
+        set({ user, accessToken, refreshToken, subscriptionTier: user.role as SubscriptionTier });
+      },
 
-      setTokens: (accessToken, refreshToken) =>
-        set({ accessToken, refreshToken }),
+      setTokens: (accessToken, refreshToken) => {
+        setAuthCookies(accessToken);
+        set({ accessToken, refreshToken });
+      },
 
       setUser: (user) => set({ user }),
 
@@ -55,10 +63,13 @@ export const useAuthStore = create<AuthState>()(
 
       setSubscriptionTier: (tier) => set({ subscriptionTier: tier }),
 
-      logout: () => set(initialState),
+      logout: () => {
+        clearAuthCookies();
+        set(initialState);
+      },
     }),
     {
-      name: 'streamvault-auth',
+      name: STORAGE_KEY,
       storage: createJSONStorage(() => localStorage),
       partialize: (state) => ({
         user: state.user,
@@ -71,3 +82,16 @@ export const useAuthStore = create<AuthState>()(
     }
   )
 );
+
+// Every change writes the whole state to storage. A tab that still held old
+// tokens would undo a refresh or a sign-out made in another tab.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key !== STORAGE_KEY) return;
+
+    const previousUserId = useAuthStore.getState().user?.id;
+    useAuthStore.persist.rehydrate();
+    // What this tab shows belongs to the previous account
+    if (useAuthStore.getState().user?.id !== previousUserId) window.location.reload();
+  });
+}

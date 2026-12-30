@@ -4,9 +4,14 @@
 
 set -e
 
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/lib-env.sh
+source "$ROOT_DIR/scripts/lib-env.sh"
+load_env_file "${ENV_FILE:-$ROOT_DIR/.env}"
+
 API_URL="${API_URL:-http://localhost:8081}"
 ADMIN_EMAIL="${ADMIN_EMAIL:-admin@streamvault.com}"
-ADMIN_PASSWORD="${ADMIN_PASSWORD:-SeedPass123@}"
+ADMIN_PASSWORD="${ADMIN_PASSWORD:-${SEED_DEMO_PASSWORD:?set SEED_DEMO_PASSWORD in the environment or in .env}}"
 
 echo "=== StreamVault Catalog Seeder ==="
 

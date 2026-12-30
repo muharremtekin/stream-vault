@@ -1,9 +1,10 @@
 'use client';
 
-import { useRef } from 'react';
+import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Plus, Trash2 } from 'lucide-react';
 
+import { randomId } from '@/lib/utils/random-id';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 
@@ -14,10 +15,6 @@ interface CastMemberField {
   photoUrl?: string | null;
 }
 
-interface CastMemberWithId extends CastMemberField {
-  id: string;
-}
-
 interface CastInputProps {
   value: CastMemberField[];
   onChange: (cast: CastMemberField[]) => void;
@@ -25,28 +22,25 @@ interface CastInputProps {
 }
 
 export function CastInput({ value, onChange, error }: CastInputProps) {
-  const idMapRef = useRef(new Map<number, string>());
+  const [keys, setKeys] = useState<string[]>(() => value.map((m) => m.id ?? randomId()));
   const t = useTranslations('admin.contentForm');
 
-  const members = value.map((m, i) => {
-    if (m.id) return m as CastMemberWithId;
-    const existing = idMapRef.current.get(i);
-    if (existing) return { ...m, id: existing };
-    const newId = crypto.randomUUID();
-    idMapRef.current.set(i, newId);
-    return { ...m, id: newId };
-  });
+  // Falls back to the index for members that arrive after the first render.
+  const rowKeys = value.map((m, i) => m.id ?? keys[i] ?? String(i));
 
   const addMember = () => {
-    onChange([...members, { id: crypto.randomUUID(), name: '', role: '' }]);
+    const id = randomId();
+    setKeys([...rowKeys, id]);
+    onChange([...value, { id, name: '', role: '' }]);
   };
 
   const removeMember = (index: number) => {
-    onChange(members.filter((_, i) => i !== index));
+    setKeys(rowKeys.filter((_, i) => i !== index));
+    onChange(value.filter((_, i) => i !== index));
   };
 
   const updateMember = (index: number, field: 'name' | 'role', val: string) => {
-    const updated = members.map((m, i) =>
+    const updated = value.map((m, i) =>
       i === index ? { ...m, [field]: val } : m
     );
     onChange(updated);
@@ -58,8 +52,8 @@ export function CastInput({ value, onChange, error }: CastInputProps) {
         {t('cast')}
       </label>
       <div className="space-y-2">
-        {members.map((member, i) => (
-          <div key={member.id} className="flex items-start gap-2">
+        {value.map((member, i) => (
+          <div key={rowKeys[i]} className="flex items-start gap-2">
             <Input
               placeholder={t('castName')}
               value={member.name}

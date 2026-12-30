@@ -9,6 +9,7 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using UserService.Api.Filters;
 using UserService.Api.Middleware;
+using UserService.Application.Behaviors;
 using UserService.Application.Commands.RegisterUser;
 using UserService.Application.Mappings;
 using UserService.Infrastructure;
@@ -117,7 +118,10 @@ builder.Services.AddSwaggerGen(options =>
 
 // MediatR
 builder.Services.AddMediatR(cfg =>
-    cfg.RegisterServicesFromAssembly(typeof(RegisterUserCommand).Assembly));
+{
+    cfg.RegisterServicesFromAssembly(typeof(RegisterUserCommand).Assembly);
+    cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
+});
 
 // FluentValidation
 builder.Services.AddValidatorsFromAssembly(typeof(RegisterUserValidator).Assembly);
@@ -132,6 +136,10 @@ builder.Services.AddOptions<RabbitMqOptions>()
     .ValidateOnStart();
 builder.Services.AddOptions<JwtOptions>()
     .BindConfiguration(JwtOptions.SectionName)
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+builder.Services.AddOptions<SeedOptions>()
+    .BindConfiguration(SeedOptions.SectionName)
     .ValidateDataAnnotations()
     .ValidateOnStart();
 
@@ -166,6 +174,9 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
 builder.Services.AddAuthorization();
 
 // Health checks
+// Singleton: AddCheck<T> would create a new instance, and so a new RabbitMQ
+// connection that nobody closes, for every probe.
+builder.Services.AddSingleton<RabbitMqHealthCheck>();
 builder.Services.AddHealthChecks()
     .AddNpgSql(
         builder.Configuration.GetConnectionString("DefaultConnection")

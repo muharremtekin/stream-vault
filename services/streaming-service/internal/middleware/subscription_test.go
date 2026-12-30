@@ -122,6 +122,48 @@ func TestSubscription_PremiumRole_Passes(t *testing.T) {
 	}
 }
 
+// The quality comes from the route, so these tests go through a real mux.
+func TestSubscription_RequestedQuality(t *testing.T) {
+	tests := []struct {
+		name string
+		role string
+		path string
+		want int
+	}{
+		{"BasicUserRequests4k_Returns403", "Basic", "/stream/movie-1/4k/playlist.m3u8", http.StatusForbidden},
+		{"BasicUserRequests4kSegment_Returns403", "Basic", "/stream/movie-1/4k/segment_000.ts", http.StatusForbidden},
+		{"BasicUserRequests1080p_Returns403", "Basic", "/stream/movie-1/1080p/playlist.m3u8", http.StatusForbidden},
+		{"BasicUserRequests720p_Passes", "Basic", "/stream/movie-1/720p/playlist.m3u8", http.StatusOK},
+		{"StandardUserRequests1080p_Passes", "Standard", "/stream/movie-1/1080p/segment_000.ts", http.StatusOK},
+		{"StandardUserRequests4k_Returns403", "Standard", "/stream/movie-1/4k/segment_000.ts", http.StatusForbidden},
+		{"PremiumUserRequests4k_Passes", "Premium", "/stream/movie-1/4k/playlist.m3u8", http.StatusOK},
+		{"AdminRequests4k_Passes", "Admin", "/stream/movie-1/4k/playlist.m3u8", http.StatusOK},
+		{"UnknownQuality_Returns403", "Premium", "/stream/movie-1/8k/playlist.m3u8", http.StatusForbidden},
+		{"EncodedSlashIn720pSegment_Returns403", "Basic", "/stream/movie-1/720p/..%2F4k%2Fsegment_000.ts", http.StatusForbidden},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			next := Subscription()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusOK)
+			}))
+			mux := http.NewServeMux()
+			mux.Handle("GET /stream/{contentId}/{quality}/playlist.m3u8", next)
+			mux.Handle("GET /stream/{contentId}/{quality}/{segment}", next)
+
+			req := httptest.NewRequest(http.MethodGet, tt.path, nil)
+			req.Header.Set("X-User-Role", tt.role)
+			rec := httptest.NewRecorder()
+
+			mux.ServeHTTP(rec, req)
+
+			if rec.Code != tt.want {
+				t.Errorf("GET %s as %s: expected %d, got %d", tt.path, tt.role, tt.want, rec.Code)
+			}
+		})
+	}
+}
+
 func TestSubscription_AdminRole_Passes(t *testing.T) {
 	called := false
 	handler := Subscription()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

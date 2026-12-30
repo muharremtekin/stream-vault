@@ -120,7 +120,7 @@ public class ChangePlanSagaTests
     {
         SetupUpgrade();
 
-        await _saga.ExecuteAsync(_subscriptionId, _premiumPlanId, CardNumber, CancellationToken.None);
+        await _saga.ExecuteAsync(_subscriptionId, _premiumPlanId, CardNumber, null, CancellationToken.None);
 
         _payGateway.Verify(g => g.ChargeAsync(
             CardNumber,
@@ -134,7 +134,7 @@ public class ChangePlanSagaTests
     {
         SetupUpgrade();
 
-        var result = await _saga.ExecuteAsync(_subscriptionId, _premiumPlanId, CardNumber, CancellationToken.None);
+        var result = await _saga.ExecuteAsync(_subscriptionId, _premiumPlanId, CardNumber, null, CancellationToken.None);
 
         result.PlanId.Should().Be(_premiumPlanId);
     }
@@ -144,7 +144,7 @@ public class ChangePlanSagaTests
     {
         SetupUpgrade();
 
-        await _saga.ExecuteAsync(_subscriptionId, _premiumPlanId, CardNumber, CancellationToken.None);
+        await _saga.ExecuteAsync(_subscriptionId, _premiumPlanId, CardNumber, null, CancellationToken.None);
 
         _outboxRepo.Verify(r => r.AddAsync(
             It.Is<OutboxMessage>(m => m.EventType == "plan.changed"),
@@ -157,7 +157,7 @@ public class ChangePlanSagaTests
     {
         SetupDowngrade();
 
-        await _saga.ExecuteAsync(_subscriptionId, _basicPlanId, CardNumber, CancellationToken.None);
+        await _saga.ExecuteAsync(_subscriptionId, _basicPlanId, CardNumber, null, CancellationToken.None);
 
         _payRepo.Verify(r => r.AddAsync(
             It.Is<Payment>(p => p.Amount < 0 && p.Status == PaymentStatus.Succeeded),
@@ -169,7 +169,7 @@ public class ChangePlanSagaTests
     {
         SetupDowngrade();
 
-        await _saga.ExecuteAsync(_subscriptionId, _basicPlanId, CardNumber, CancellationToken.None);
+        await _saga.ExecuteAsync(_subscriptionId, _basicPlanId, CardNumber, null, CancellationToken.None);
 
         _payGateway.Verify(g => g.ChargeAsync(
             It.IsAny<string>(), It.IsAny<decimal>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
@@ -183,7 +183,7 @@ public class ChangePlanSagaTests
         _subRepo.Setup(r => r.GetByIdAsync(_subscriptionId, It.IsAny<CancellationToken>()))
             .ReturnsAsync((Subscription?)null);
 
-        var act = () => _saga.ExecuteAsync(_subscriptionId, _premiumPlanId, CardNumber, CancellationToken.None);
+        var act = () => _saga.ExecuteAsync(_subscriptionId, _premiumPlanId, CardNumber, null, CancellationToken.None);
 
         await act.Should().ThrowAsync<SubscriptionNotFoundException>();
     }
@@ -197,7 +197,7 @@ public class ChangePlanSagaTests
         _planRepo.Setup(r => r.GetByIdAsync(_standardPlanId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(_standardPlan);
 
-        var act = () => _saga.ExecuteAsync(_subscriptionId, _standardPlanId, CardNumber, CancellationToken.None);
+        var act = () => _saga.ExecuteAsync(_subscriptionId, _standardPlanId, CardNumber, null, CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*already on this plan*");
@@ -213,8 +213,154 @@ public class ChangePlanSagaTests
         _payGateway.Setup(g => g.ChargeAsync(CardNumber, It.IsAny<decimal>(), "TRY", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PaymentResult(false, null, "Card declined"));
 
-        var act = () => _saga.ExecuteAsync(_subscriptionId, _premiumPlanId, CardNumber, CancellationToken.None);
+        var act = () => _saga.ExecuteAsync(_subscriptionId, _premiumPlanId, CardNumber, null, CancellationToken.None);
 
         await act.Should().ThrowAsync<PaymentFailedException>();
+    }
+
+    [Fact]
+    public async Task ChangePlan_WithRepeatedIdempotencyKey_ChargesOnce()
+    {
+        SetupUpgrade();
+        var stored = new HashSet<string>();
+        _sagaRepo.Setup(r => r.AddAsync(It.IsAny<SagaState>(), It.IsAny<CancellationToken>()))
+            .Callback<SagaState, CancellationToken>((s, _) => stored.Add(s.IdempotencyKey!));
+        _sagaRepo.Setup(r => r.ExistsByIdempotencyKeyAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string key, CancellationToken _) => stored.Contains(key));
+
+        await _saga.ExecuteAsync(_subscriptionId, _premiumPlanId, CardNumber, "key-1", CancellationToken.None);
+        // The subscription is already on the new plan now; the repeat must still answer with a conflict.
+        var act = () => _saga.ExecuteAsync(_subscriptionId, _premiumPlanId, CardNumber, "key-1", CancellationToken.None);
+
+        await act.Should().ThrowAsync<IdempotencyConflictException>();
+        stored.Should().ContainSingle().Which.Should().Be($"{_userId}:key-1");
+        _payGateway.Verify(g => g.ChargeAsync(
+            It.IsAny<string>(), It.IsAny<decimal>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Theory]
+    [InlineData("upgrade")]
+    [InlineData("downgrade")]
+    public async Task ExecuteAsync_IdempotencyKeyRejectedOnSave_ThrowsConflictWithoutCharge(string direction)
+    {
+        var targetPlanId = _premiumPlanId;
+        if (direction == "downgrade")
+        {
+            SetupDowngrade();
+            targetPlanId = _basicPlanId;
+        }
+        else
+        {
+            SetupUpgrade();
+        }
+
+        _unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new IdempotencyConflictException());
+
+        var act = () => _saga.ExecuteAsync(_subscriptionId, targetPlanId, CardNumber, "key-1", CancellationToken.None);
+
+        await act.Should().ThrowAsync<IdempotencyConflictException>();
+        _payGateway.Verify(g => g.ChargeAsync(
+            It.IsAny<string>(), It.IsAny<decimal>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_RequestCancelledAfterCharge_CompletesOrRefunds()
+    {
+        SetupUpgrade();
+        using var request = new CancellationTokenSource();
+        _payGateway.Setup(g => g.ChargeAsync(CardNumber, It.IsAny<decimal>(), "TRY", It.IsAny<CancellationToken>()))
+            .Callback(() => request.Cancel())
+            .ReturnsAsync(new PaymentResult(true, "txn_upgrade", null));
+        _unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .Returns<CancellationToken>(token => token.IsCancellationRequested
+                ? Task.FromCanceled<int>(token)
+                : Task.FromResult(1));
+
+        var result = await _saga.ExecuteAsync(_subscriptionId, _premiumPlanId, CardNumber, null, request.Token);
+
+        result.PlanId.Should().Be(_premiumPlanId);
+        _payGateway.Verify(g => g.ChargeAsync(
+            It.IsAny<string>(), It.IsAny<decimal>(), It.IsAny<string>(), CancellationToken.None), Times.Once);
+    }
+
+    [Theory]
+    [InlineData("payment")]
+    [InlineData("save")]
+    public async Task ExecuteAsync_FailureAfterCharge_RefundsTransaction(string failingStep)
+    {
+        SetupUpgrade();
+        var error = new TimeoutException("DB error");
+        if (failingStep == "payment")
+        {
+            _payRepo.Setup(r => r.AddAsync(It.IsAny<Payment>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(error);
+        }
+        else
+        {
+            _unitOfWork.SetupSequence(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(1)
+                .ThrowsAsync(error)
+                .ReturnsAsync(1)
+                .ReturnsAsync(1);
+        }
+
+        var act = () => _saga.ExecuteAsync(_subscriptionId, _premiumPlanId, CardNumber, null, CancellationToken.None);
+
+        await act.Should().ThrowAsync<PaymentFailedException>();
+        _payGateway.Verify(
+            g => g.RefundAsync("txn_upgrade", It.Is<decimal>(amount => amount > 0), CancellationToken.None),
+            Times.Once);
+    }
+
+    [Theory]
+    [InlineData("upgrade")]
+    [InlineData("downgrade")]
+    [InlineData("declined")]
+    [InlineData("error")]
+    public async Task ExecuteAsync_AnyOutcome_DoesNotPersistCardNumber(string outcome)
+    {
+        var targetPlanId = _premiumPlanId;
+        if (outcome == "downgrade")
+        {
+            SetupDowngrade();
+            targetPlanId = _basicPlanId;
+        }
+        else
+        {
+            SetupUpgrade();
+        }
+
+        if (outcome == "declined")
+        {
+            _payGateway.Setup(g => g.ChargeAsync(CardNumber, It.IsAny<decimal>(), "TRY", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new PaymentResult(false, null, "Card declined"));
+        }
+        else if (outcome == "error")
+        {
+            _outboxRepo.Setup(r => r.AddAsync(It.IsAny<OutboxMessage>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("DB error"));
+        }
+
+        // The saga instance is mutated in place and the upgrade path saves without calling
+        // UpdateAsync first, so snapshot state_data at each save.
+        var persisted = new List<string>();
+        SagaState? tracked = null;
+        _sagaRepo.Setup(r => r.AddAsync(It.IsAny<SagaState>(), It.IsAny<CancellationToken>()))
+            .Callback<SagaState, CancellationToken>((s, _) => tracked = s);
+        _unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .Callback(() => persisted.Add(tracked!.StateData))
+            .ReturnsAsync(1);
+
+        try
+        {
+            await _saga.ExecuteAsync(_subscriptionId, targetPlanId, CardNumber, null, CancellationToken.None);
+        }
+        catch (PaymentFailedException) { }
+
+        persisted.Should().NotBeEmpty();
+        persisted.Should().OnlyContain(data => !data.Contains(CardNumber) && data.Contains("\"CardLastFour\":\"4242\""));
     }
 }

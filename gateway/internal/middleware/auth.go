@@ -8,14 +8,20 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// publicPrefixes lists URL path prefixes that bypass JWT authentication.
+// publicPrefixes lists URL path prefixes that bypass JWT authentication for
+// every method.
 var publicPrefixes = []string{
 	"/api/auth/",
+	"/health",
+	"/ws/",
+}
+
+// publicReadPrefixes lists URL path prefixes that bypass JWT authentication
+// only for GET and HEAD.
+var publicReadPrefixes = []string{
 	"/api/catalog/",
 	"/api/search/trending",
 	"/api/plans/",
-	"/health",
-	"/ws/",
 }
 
 // Claims represents the expected JWT payload structure.
@@ -30,7 +36,15 @@ type Claims struct {
 func Auth(secret string, issuer string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if isPublicRoute(r.URL.Path) {
+			// Upstream services trust these headers, so a value sent by the
+			// client must never get through, not even on a public route.
+			r.Header.Del("X-User-Id")
+			r.Header.Del("X-User-Role")
+			// The proxy sets X-Forwarded-For again from the connection.
+			r.Header.Del("X-Forwarded-For")
+			r.Header.Del("X-Real-IP")
+
+			if isPublicRoute(r.Method, r.URL.Path) {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -57,16 +71,23 @@ func Auth(secret string, issuer string) func(http.Handler) http.Handler {
 	}
 }
 
-// isPublicRoute checks whether the given path matches any public prefix.
-func isPublicRoute(path string) bool {
-	for _, prefix := range publicPrefixes {
+// isPublicRoute checks whether the request may be served without a token.
+func isPublicRoute(method, path string) bool {
+	if path == "/metrics" || hasAnyPrefix(path, publicPrefixes) {
+		return true
+	}
+	if method != http.MethodGet && method != http.MethodHead {
+		return false
+	}
+	// "/api/plans" is matched exactly because it has no trailing slash.
+	return path == "/api/plans" || hasAnyPrefix(path, publicReadPrefixes)
+}
+
+func hasAnyPrefix(path string, prefixes []string) bool {
+	for _, prefix := range prefixes {
 		if strings.HasPrefix(path, prefix) {
 			return true
 		}
-	}
-	// Exact matches for paths without trailing slash.
-	if path == "/health" || path == "/api/plans" || path == "/metrics" {
-		return true
 	}
 	return false
 }

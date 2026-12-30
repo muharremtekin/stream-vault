@@ -6,6 +6,8 @@ namespace SubscriptionService.Infrastructure.Persistence.Configurations;
 
 public class SagaStateConfiguration : IEntityTypeConfiguration<SagaState>
 {
+    public const string IdempotencyKeyIndex = "idx_saga_states_idempotency_key";
+
     public void Configure(EntityTypeBuilder<SagaState> builder)
     {
         builder.ToTable("saga_states");
@@ -45,6 +47,15 @@ public class SagaStateConfiguration : IEntityTypeConfiguration<SagaState>
         builder.Property(s => s.ErrorMessage)
             .HasColumnName("error_message")
             .HasMaxLength(2000);
+
+        builder.Property(s => s.IdempotencyKey)
+            .HasColumnName("idempotency_key")
+            .HasMaxLength(200);
+
+        builder.HasIndex(s => s.IdempotencyKey)
+            .IsUnique()
+            .HasDatabaseName(IdempotencyKeyIndex)
+            .HasFilter("idempotency_key IS NOT NULL");
 
         builder.Property(s => s.CreatedAt)
             .HasColumnName("created_at")

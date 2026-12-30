@@ -10,6 +10,7 @@ public class SagaState
     public SagaStatus Status { get; set; } = SagaStatus.Started;
     public string StateData { get; set; } = "{}";
     public string? ErrorMessage { get; set; }
+    public string? IdempotencyKey { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

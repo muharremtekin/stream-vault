@@ -1,6 +1,7 @@
 import axios from 'axios';
 
 import { apiClient } from '@/lib/api/client';
+import { useAuthStore } from '@/lib/stores/auth-store';
 import { API_URL } from '@/lib/utils/constants';
 import type {
   StreamingInfo,
@@ -60,13 +61,6 @@ export async function uploadVideo(
   formData: FormData,
   onUploadProgress?: (percentage: number) => void
 ): Promise<UploadResponse> {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { useAuthStore } = require('@/lib/stores/auth-store') as {
-    useAuthStore: {
-      getState: () => { accessToken: string | null };
-    };
-  };
-
   const { accessToken } = useAuthStore.getState();
 
   const response = await axios.post<UploadResponse>(`${API_URL}/api/stream/upload`, formData, {

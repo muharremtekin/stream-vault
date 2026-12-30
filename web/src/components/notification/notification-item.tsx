@@ -1,5 +1,7 @@
 'use client';
 
+import { createElement } from 'react';
+
 import { useTranslations } from 'next-intl';
 
 import { cn } from '@/lib/utils/cn';
@@ -19,7 +21,6 @@ export function NotificationItem({
   isCompact = false,
 }: NotificationItemProps) {
   const t = useTranslations('notifications');
-  const Icon = getNotificationIcon(notification.type);
   const maxBodyLength = isCompact ? 50 : 100;
   const truncatedBody =
     notification.body.length > maxBodyLength
@@ -45,7 +46,9 @@ export function NotificationItem({
           'bg-muted'
         )}
       >
-        <Icon className={cn(isCompact ? 'h-4 w-4' : 'h-5 w-5', 'text-muted-foreground')} />
+        {createElement(getNotificationIcon(notification.type), {
+          className: cn(isCompact ? 'h-4 w-4' : 'h-5 w-5', 'text-muted-foreground'),
+        })}
       </div>
 
       <div className="min-w-0 flex-1">

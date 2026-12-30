@@ -1,10 +1,21 @@
 import { z } from 'zod';
 
+/** 16 digits with a valid Luhn checksum, which the API checks too. */
+export function isValidCardNumber(cardNumber: string): boolean {
+  if (!/^\d{16}$/.test(cardNumber)) return false;
+
+  const sum = [...cardNumber].reduce((total, char, index) => {
+    const digit = Number(char) * (index % 2 === 0 ? 2 : 1);
+    return total + (digit > 9 ? digit - 9 : digit);
+  }, 0);
+  return sum % 10 === 0;
+}
+
 export const paymentFormSchema = z.object({
   cardNumber: z
     .string()
     .min(1, 'Card number is required')
-    .regex(/^\d{16}$/, 'Card number must be 16 digits'),
+    .refine(isValidCardNumber, 'Enter a valid 16-digit card number'),
   expiry: z
     .string()
     .min(1, 'Expiry date is required')

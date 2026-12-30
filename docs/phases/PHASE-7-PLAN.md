@@ -100,7 +100,7 @@ Docker denemesinde çıkanlar:
 - [ ] `services/encoding-service/config.toml:50` ve `src/config.rs:76`: `telemetry.insecure` okunuyor ama hiçbir yerde kullanılmıyor, sil.
 - [x] `scripts/upload-test-video.sh`: S3 düz kullanıcı/şifre kabul etmiyordu (400), istekler artık imzalı. Eşleşme bulunmayınca script yarıda kesilmiyor. 20/20 geçti.
 - [x] `scripts/test-streaming.sh`: `login_as` token'ı bozuyor ve başarısız girişi saymıyordu; hazır film yanlış alanda (`status`) aranıyordu; variant ve segment adımları atlanıyordu. 23/23 geçti.
-- [ ] `scripts/test-search.sh:81`: aynı `login_as` hatası burada da var.
+- [x] `scripts/test-search.sh:81`: aynı `login_as` hatası burada da vardı, 3.5 ile düzeldi.
 - [x] Yüklenen videonun katalog durumu `NotUploaded` kalıyordu, 4.4'te düzeldi.
 - [ ] `docker-compose.yml` elasticsearch healthcheck'i cluster `red` iken de geçiyor. `search-service` bu yüzden açılışta bir kez çöküp yeniden başladı. `_cluster/health?wait_for_status=yellow&timeout=3s` kullan.
 
@@ -519,11 +519,11 @@ jobs:
 **Sorun:** ESLint 4 hata veriyor. FRONTEND-RULES 12 Vitest + React Testing Library istiyor, ama `web/package.json:10` yalnızca `node --test` ile tek dosya çalıştırıyor.
 
 **Yapılacaklar**
-- [ ] `web/src/app/error.tsx:28-33`: `<a href="/">` yerine `next/link` `Link`.
-- [ ] `web/src/components/admin/cast-input.tsx:28-38`: render sırasında ref okumayı kaldır. Key'leri `useState` dizisinde tut; ekleme ve silmede diziyi de güncelle (`:40-46`). Form sonradan dolarsa index'e düş.
-- [ ] `web/src/components/notification/notification-item.tsx:22,48`: `<Icon />` yerine `createElement(getNotificationIcon(notification.type), { className })`.
-- [ ] `web/src/lib/hooks/use-hls-player.ts:35-36,46`: effect içindeki senkron `setState`'leri kaldır. Durumu `{ url, isReady, error }` olarak tut; `url !== manifestUrl` ise hazır değil say. `unsupported` render'da türetilsin.
-- [ ] `web/package.json`: `vitest`, `@testing-library/react`, `@testing-library/dom`, `jsdom`, `@vitejs/plugin-react` ekle; `test` = `vitest run`. `web/vitest.config.ts` (yeni) `jsdom` ortamını ve `@/` alias'ını tanımlar. `web/src/lib/utils/episode-content-id.test.mjs` Vitest'e taşınır.
+- [x] `web/src/app/error.tsx:28-33`: `<a href="/">` yerine `next/link` `Link`.
+- [x] `web/src/components/admin/cast-input.tsx:28-38`: render sırasında ref okumayı kaldır. Key'leri `useState` dizisinde tut; ekleme ve silmede diziyi de güncelle (`:40-46`). Form sonradan dolarsa index'e düş.
+- [x] `web/src/components/notification/notification-item.tsx:22,48`: `<Icon />` yerine `createElement(getNotificationIcon(notification.type), { className })`.
+- [x] `web/src/lib/hooks/use-hls-player.ts:35-36,46`: effect içindeki senkron `setState`'leri kaldır. Durumu `{ url, isReady, error }` olarak tut; `url !== manifestUrl` ise hazır değil say. `unsupported` render'da türetilsin.
+- [x] `web/package.json`: `vitest`, `@testing-library/react`, `@testing-library/dom`, `jsdom`, `@vitejs/plugin-react` ekle; `test` = `vitest run`. `web/vitest.config.ts` (yeni) `jsdom` ortamını ve `@/` alias'ını tanımlar. `web/src/lib/utils/episode-content-id.test.mjs` Vitest'e taşınır.
 
 **Test:** `npm run lint && npm test && npm run build`.
 
@@ -550,11 +550,11 @@ jobs:
 **Sorun:** Interceptor `logout()` çağırıyor ama cookie kalıyor (`web/src/lib/api/client.ts:131-135`). `web/src/proxy.ts:13-15` cookie görünce `/login`'i `/browse`'a atıyor. Refresh sonrası cookie de güncellenmiyor.
 
 **Yapılacaklar**
-- [ ] `web/src/lib/stores/auth-store.ts:44-58`: `setAuth` ve `setTokens` cookie yazsın, `logout` silsin. `web/src/lib/hooks/use-auth.ts:22,30,35` içindeki ayrı cookie çağrılarını kaldır.
-- [ ] `web/src/lib/utils/cookies.ts:2,9,14`: kimsenin okumadığı refresh cookie'sini artık yazma. Eski cookie'yi silen satır kalsın.
-- [ ] `web/src/lib/api/client.ts:78-140`: refresh'i tek uçuşlu `refreshSession(): Promise<string>` olarak dışa aç. 2.6 ve 2.7 bunu kullanır. Refresh token tek kullanımlık, ikinci paralel çağrı oturumu düşürür.
-- [ ] Aynı dosya `:70`: `/api/auth/login`, `register`, `refresh` 401'lerinde refresh deneme. 3.4 yanlış parolayı 401 yapınca gerekli olur.
-- [ ] `client.ts` ve `web/src/lib/api/streaming.ts:64` içindeki `require('@/lib/stores/auth-store')` çağrılarını statik `import` yap. `auth-store` client'ı import etmiyor, döngü yok. Vitest `require` içinde `@/` alias'ını çözemez.
+- [x] `web/src/lib/stores/auth-store.ts:44-58`: `setAuth` ve `setTokens` cookie yazsın, `logout` silsin. `web/src/lib/hooks/use-auth.ts:22,30,35` içindeki ayrı cookie çağrılarını kaldır.
+- [x] `web/src/lib/utils/cookies.ts:2,9,14`: kimsenin okumadığı refresh cookie'sini artık yazma. Eski cookie'yi silen satır kalsın.
+- [x] `web/src/lib/api/client.ts:78-140`: refresh'i tek uçuşlu `refreshSession(): Promise<string>` olarak dışa aç. 2.6 ve 2.7 bunu kullanır. Refresh token tek kullanımlık, ikinci paralel çağrı oturumu düşürür. Sekmeler Web Locks ile sıraya girer ve `storage` olayıyla birbirini izler; bu sırada çıkış yapıldıysa sonuç atılır. Oturum yalnızca sunucu token'ı reddederse (400, 401) kapanır; 429, 5xx ve ağ hatasında açık kalır.
+- [x] Aynı dosya `:70`: `/api/auth/login`, `register`, `refresh` 401'lerinde refresh deneme. 3.4 yanlış parolayı 401 yapınca gerekli olur.
+- [x] `client.ts` ve `web/src/lib/api/streaming.ts:64` içindeki `require('@/lib/stores/auth-store')` çağrılarını statik `import` yap. `auth-store` client'ı import etmiyor, döngü yok. Vitest `require` içinde `@/` alias'ını çözemez.
 
 ```ts
 let pending: Promise<string> | null = null;
@@ -637,7 +637,7 @@ export function refreshSession(): Promise<string> {
 **Sorun:** `web/src/lib/api/auth.ts:53-63` PUT ve DELETE çağırıyor. `services/user-service/src/UserService.Api/Controllers/ProfileController.cs:26-56`'da yalnızca GET ve POST var. Endpoint'ler 3.3'te sahiplik kontrolüyle eklenir: PUT 200 `ProfileDto`, DELETE 204, başkasının profili 404.
 
 **Yapılacaklar**
-- [ ] `web/src/lib/hooks/use-profile.ts:48-61`: düzenlenen profil aktifse store'daki `activeProfile`'ı güncelle; silinen aktifse temizle. Yoksa eski `X-Profile-Id` gönderilmeye devam eder.
+- [x] `web/src/lib/hooks/use-profile.ts:48-61`: düzenlenen profil aktifse store'daki `activeProfile`'ı güncelle; silinen aktifse temizle. Yoksa eski `X-Profile-Id` gönderilmeye devam eder.
 
 **Test:** `web/src/lib/hooks/use-profile.test.ts` (yeni): `Silme — aktif profil — seçim temizlenir`.
 
@@ -674,6 +674,44 @@ export function refreshSession(): Promise<string> {
 
 Backend portlarını başka makinelere kapatan iş 1.1'dedir (`127.0.0.1` bağlama). Aşağıdaki header güveni ona dayanır (K8).
 
+**Durum (30 Aralık 2026):** 3.1 - 3.11 ile 2.3, 2.5 ve 2.10'un kodu `fix/platform/security` dalında, görev başına bir commit (3.7 servis başına, inceleme düzeltmeleri ayrı). Birim testleri geçti: gateway, streaming, catalog 100, subscription 101, user 60, web 53. Web lint 0 hata, `next build` temiz. Docker'da ayrı ve boş bir compose projesinde denendi (`docker compose -p`). Mevcut volume'lar yeni sürümle henüz açılmadı; migration'lar onların kopyasında çalıştı.
+
+Docker'da denenenler:
+
+- [x] Migration'lar gerçek Postgres'te: `HashRefreshTokens`, `ScrubCardNumberFromSagaStates`, `AddDuplicateChargeGuards`. Üçü de veri siler ya da değiştirir ve geri alınamaz: herkes bir kez yeniden giriş yapar, `PendingPayment` abonelikler `Failed`, fazla `Active` abonelikler `Cancelled` olur.
+- [x] Aynı anda iki abonelik isteği ve aynı anahtarla iki plan değişikliği: tek ücret, diğeri 409 (3.8).
+- [x] Katalog yazma 401, 403, 201; sahte `X-User-*` header'ı; başka kullanıcının profil ve listesi 404 (3.1 - 3.3).
+- [x] Yanlış şifre 401, logout sonrası refresh 401, limit dolunca giriş 429 (3.4, 3.9).
+- [x] Override'sız açılışta seed hesabı oluşmuyor (3.5). Script'ler yeni şifre ve giriş limitiyle çalışıyor; kalan hatalar aşağıda.
+- [x] Basic token ile `4k` 403, `720p` 200; bilinmeyen origin'e CORS header'ı dönmüyor (3.10, 3.11).
+- [x] Tarayıcıda: video oynatma, admin cast formu, bildirim ikonları, çıkış, profil düzenleme ve silme, kart formu, bozuk refresh token ile `/login`'de kalma.
+
+Script'lerde kalan ve bu aşamadan gelmeyen hatalar:
+
+- `scripts/test-search.sh`: yeni film arama dizinine düşmüyor (4.2). Diğer kontroller için önce `scripts/seed-search-index.sh` gerekir. `scripts/test-e2e.sh` de dolu dizin ister.
+- `scripts/test-subscription.sh`: iptalden sonra `/api/subscriptions/me` ve faturalar 404 (4.8). `set -e` yüzünden script burada durur, son bölümleri çalışmaz.
+- `scripts/test-api.sh`: hız limitini `/health` ile deniyor, oysa `/health` limite girmez. `/api/plans` ile 429 geldi. Script'te adres değişmeli.
+
+Denemede bulunan ve düzeltilen:
+
+- `user-service` ve `subscription-service` her `/health/ready` isteğinde yeni bir RabbitMQ bağlantısı açıp bırakıyordu. Yaklaşık 1.100 bağlantıda broker bellek alarmı verdi ve bütün yayıncıları durdurdu; event'ler kayboldu. Health check artık singleton. Onay beklemeyen outbox'ın bunu gizlemesi 5.2'nin konusu.
+
+Denemede bulunan ve açık kalan:
+
+- [ ] `web/src/components/admin/admin-guard.tsx`: admin sayfası yenilenince ya da adresi doğrudan açılınca `/browse`'a atıyor, çünkü kontrol oturum bilgisi tarayıcıdan okunmadan çalışıyor. Menüden gidilince çalışıyor.
+- [ ] Plan özellikleri abonelik sayfasında ham JSON olarak görünüyor (`["Ad-supported"`).
+
+Bilinen sınırlar:
+
+- Süreç ücret ile kayıt arasında ölürse ücret iadesiz kalır (ödeme sahte, K10).
+- Kayıtlı olmayan e-posta ile giriş daha hızlı 401 alır, çünkü BCrypt çalışmaz.
+- Son profil de silinebilir.
+- HTTPS'siz ve localhost dışı bir adreste tarayıcı Web Locks sunmaz. İki sekme aynı anda token yenilerse oturum kapanabilir.
+- `X-Session-Id` header'ını istemci seçtiği için eşzamanlı izleme limiti aşılabilir (aşağıdaki "almadıklarım" listesinde).
+- `next` 16.1.6 için kritik npm uyarısı var; 5.13'te yükselt.
+- Eski seed şifresi git geçmişinde ve `docs/` altında duruyor, artık kullanma.
+- Aboneliği olmayan kullanıcı plan kartında "Plan Seç" yerine "Yükselt" görüyor (`web/src/components/subscription/plan-cards.tsx`).
+
 ### 3.1 Gateway: sahte header temizliği, method'a duyarlı public route, Admin kontrolü
 
 **Boyut:** S · **Dal:** `fix/gateway/public-route-auth` · **Bağımlılık:** yok
@@ -681,9 +719,9 @@ Backend portlarını başka makinelere kapatan iş 1.1'dedir (`127.0.0.1` bağla
 **Sorun:** `/api/catalog/` her method için public (`gateway/internal/middleware/auth.go:12-19`), bu yüzden token olmadan film eklenebiliyor. Public route'larda istemcinin gönderdiği `X-User-*` header'ları aynen iletiliyor (`auth.go:33-36`).
 
 **Yapılacaklar**
-- [ ] `gateway/internal/middleware/auth.go:32`: ilk iş olarak her istekte `X-User-Id` ve `X-User-Role` sil.
-- [ ] `auth.go:61-72`: `isPublicRoute` method da alsın. `/api/catalog/`, `/api/plans` (ve `/api/plans/`) ile `/api/search/trending` yalnızca GET/HEAD ile public. `/api/auth/`, `/health`, `/ws/`, `/metrics` aynı kalır.
-- [ ] `gateway/internal/middleware/streaming_auth.go:17-30`: `/api/catalog` altında GET/HEAD/OPTIONS dışındaki method'lar `Admin` istesin. `requiresAdmin` de method alır.
+- [x] `gateway/internal/middleware/auth.go:32`: ilk iş olarak her istekte `X-User-Id` ve `X-User-Role` sil.
+- [x] `auth.go:61-72`: `isPublicRoute` method da alsın. `/api/catalog/`, `/api/plans` (ve `/api/plans/`) ile `/api/search/trending` yalnızca GET/HEAD ile public. `/api/auth/`, `/health`, `/ws/`, `/metrics` aynı kalır.
+- [x] `gateway/internal/middleware/streaming_auth.go:17-30`: `/api/catalog` altında GET/HEAD/OPTIONS dışındaki method'lar `Admin` istesin. `requiresAdmin` de method alır.
 
 **Test:** İmza değiştiği için mevcut `TestIsPublicRoute` (`gateway/internal/middleware/auth_test.go`) ve `TestRequiresAdmin` (`gateway/internal/middleware/streaming_auth_test.go`) güncellenir. Yeni: `Auth_PostCatalogWithoutToken_Returns401`, `Auth_PublicRouteWithForgedRoleHeader_StripsHeader`, `StreamingAuth_PostCatalogAsUser_Returns403`.
 
@@ -696,9 +734,9 @@ Backend portlarını başka makinelere kapatan iş 1.1'dedir (`127.0.0.1` bağla
 **Sorun:** Üç yazma endpoint'i rol bakmıyor (`services/catalog-service/src/CatalogService.Api/Controllers/MoviesController.cs:80`, `services/catalog-service/src/CatalogService.Api/Controllers/SeriesController.cs:86` ve `:104`). Kural 8.2 admin endpoint'lerinde rol kontrolü istiyor.
 
 **Yapılacaklar**
-- [ ] `services/catalog-service/src/CatalogService.Api/Filters/AdminOnlyAttribute.cs` (yeni): `X-User-Role` değeri `Admin` değilse 403 döndür. JWT doğrulaması eklenmez.
-- [ ] Attribute'u üç POST action'a koy.
-- [ ] `scripts/seed-catalog.sh` zaten admin token gönderiyor (satır 42, 60). Gateway üzerinden çalışmaya devam eder, değişiklik gerekmez. `scripts/test-search.sh:402` de token gönderiyor.
+- [x] `services/catalog-service/src/CatalogService.Api/Filters/AdminOnlyAttribute.cs` (yeni): `X-User-Role` değeri `Admin` değilse 403 döndür. JWT doğrulaması eklenmez.
+- [x] Attribute'u üç POST action'a koy.
+- [x] `scripts/seed-catalog.sh` zaten admin token gönderiyor (satır 42, 60). Gateway üzerinden çalışmaya devam eder, değişiklik gerekmez. `scripts/test-search.sh:402` de token gönderiyor.
 
 **Test:** `services/catalog-service/tests/CatalogService.UnitTests/Controllers/AdminOnlyAttributeTests.cs` (yeni): `OnAuthorization_WithoutAdminRole_ReturnsForbidden`, `OnAuthorization_WithAdminRole_Passes`.
 
@@ -711,12 +749,12 @@ Backend portlarını başka makinelere kapatan iş 1.1'dedir (`127.0.0.1` bağla
 **Sorun:** Kullanıcı ID'si istekten alınıyor, token'la karşılaştırılmıyor (`services/user-service/src/UserService.Api/Controllers/ProfileController.cs:26-55`, `services/user-service/src/UserService.Api/Controllers/WatchlistController.cs:31-71`). Web `PUT` ve `DELETE /api/profile/{id}` çağırıyor (`web/src/lib/api/auth.ts:53-63`) ama bu endpoint'ler yok.
 
 **Yapılacaklar**
-- [ ] `UserService.Api`: `NameIdentifier` claim'ini okuyan tek bir extension ekle (yeni). Örnek okuma: `services/user-service/src/UserService.Api/Controllers/UsersController.cs:32-36`.
-- [ ] `ProfileController`: `GET user/{userId}` claim'den farklı ID için 404 dönsün. `POST` kullanıcıyı claim'den alsın, body'deki `userId` yok sayılsın (web göndermeye devam edebilir).
-- [ ] `GetWatchlist`, `AddToWatchlist` ve silme komutlarına `UserId` ekle. Handler profilin bu kullanıcıya ait olduğunu doğrulasın (`services/user-service/src/UserService.Application/Commands/AddToWatchlist/AddToWatchlistHandler.cs:23-27` yalnızca varlığa bakıyor). Değilse `ProfileNotFoundException` (yeni) fırlatsın ve `services/user-service/src/UserService.Api/Middleware/ExceptionHandlingMiddleware.cs:33-42` bunu 404'e eşlesin. Bugünkü `InvalidOperationException` 400 döner.
-- [ ] `WatchlistController.cs:62-71`: repository çağrısı yerine `RemoveFromWatchlist` komutu (yeni). Controller'daki `IWatchlistRepository` bağımlılığını kaldır.
-- [ ] `PUT /api/profile/{id}`: body `{ "name", "icon", "isKids" }`, 200 ve `ProfileDto` döner. `icon` küçük harfli string (`"smile"`). `DELETE /api/profile/{id}`: 204. Başkasının profili 404.
-- [ ] `UpdateProfile` ve `DeleteProfile` komutları, handler'lar, `UpdateProfileValidator` (yeni) ve `IProfileRepository` metotları. Command controller'da kurulduğu için `ValidationFilter` onu görmez; 3.7'ye kadar handler `ValidateAndThrowAsync` çağırsın. Watchlist satırları cascade ile silinir (`services/user-service/src/UserService.Infrastructure/Persistence/Configurations/ProfileConfiguration.cs:46-50`).
+- [x] `UserService.Api`: `NameIdentifier` claim'ini okuyan tek bir extension ekle (yeni). Örnek okuma: `services/user-service/src/UserService.Api/Controllers/UsersController.cs:32-36`.
+- [x] `ProfileController`: `GET user/{userId}` claim'den farklı ID için 404 dönsün. `POST` kullanıcıyı claim'den alsın, body'deki `userId` yok sayılsın (web göndermeye devam edebilir).
+- [x] `GetWatchlist`, `AddToWatchlist` ve silme komutlarına `UserId` ekle. Handler profilin bu kullanıcıya ait olduğunu doğrulasın (`services/user-service/src/UserService.Application/Commands/AddToWatchlist/AddToWatchlistHandler.cs:23-27` yalnızca varlığa bakıyor). Değilse `ProfileNotFoundException` (yeni) fırlatsın ve `services/user-service/src/UserService.Api/Middleware/ExceptionHandlingMiddleware.cs:33-42` bunu 404'e eşlesin. Bugünkü `InvalidOperationException` 400 döner.
+- [x] `WatchlistController.cs:62-71`: repository çağrısı yerine `RemoveFromWatchlist` komutu (yeni). Controller'daki `IWatchlistRepository` bağımlılığını kaldır.
+- [x] `PUT /api/profile/{id}`: body `{ "name", "icon", "isKids" }`, 200 ve `ProfileDto` döner. `icon` küçük harfli string (`"smile"`). `DELETE /api/profile/{id}`: 204. Başkasının profili 404.
+- [x] `UpdateProfile` ve `DeleteProfile` komutları, handler'lar, `UpdateProfileValidator` (yeni) ve `IProfileRepository` metotları. Command controller'da kurulduğu için `ValidationFilter` onu görmez; 3.7'ye kadar handler `ValidateAndThrowAsync` çağırsın. Watchlist satırları cascade ile silinir (`services/user-service/src/UserService.Infrastructure/Persistence/Configurations/ProfileConfiguration.cs:46-50`).
 
 **Test:** Bu görevde handler birim testleri (`services/user-service/tests/UserService.UnitTests/Commands/`): `UpdateProfile_OfAnotherUser_ThrowsProfileNotFound`, `DeleteProfile_OfAnotherUser_ThrowsProfileNotFound`, `RemoveFromWatchlist_OfAnotherUser_ThrowsProfileNotFound`. HTTP testleri 2.1'de yazılır: `GetUserProfiles_ForAnotherUser_ReturnsNotFound`, `UpdateProfile_WithOwnProfile_ReturnsOk`, `DeleteProfile_OfAnotherUser_ReturnsNotFound`, `RemoveFromWatchlist_OfAnotherUser_ReturnsNotFound`.
 
@@ -729,13 +767,13 @@ Backend portlarını başka makinelere kapatan iş 1.1'dedir (`127.0.0.1` bağla
 **Sorun:** Yanlış şifre 404, geçersiz refresh token 400 dönüyor (`services/user-service/src/UserService.Application/Commands/LoginUser/LoginUserHandler.cs:30,36`, `services/user-service/src/UserService.Application/Commands/RefreshToken/RefreshTokenHandler.cs:25`, `services/user-service/src/UserService.Api/Middleware/ExceptionHandlingMiddleware.cs:33-42`). Refresh token düz metin saklanıyor (`services/user-service/src/UserService.Infrastructure/Services/JwtTokenService.cs:63-85`) ve logout endpoint'i yok.
 
 **Yapılacaklar**
-- [ ] `InvalidCredentialsException` (yeni) ekle, 401'e eşle. Login handler'ı ve refresh handler'ın iki hata yolu bunu fırlatsın.
-- [ ] `services/user-service/src/UserService.Infrastructure/Services/JwtTokenService.cs`: kaydederken (satır 75) ve ararken (satır 101) token'ın SHA-256 hash'ini kullan. İstemciye ham değer gider.
-- [ ] Migration `HashRefreshTokens` (yeni): `DELETE FROM refresh_tokens;`. Düz metin kayıtlar silinir, herkes bir kez yeniden giriş yapar. `Down` veri geri getirmez.
-- [ ] `AuthController`: `POST /api/auth/logout`, body `{ "refreshToken" }`, token'ı revoke eder, her durumda 204. Handler mevcut `ConsumeRefreshTokenAsync`'i çağırabilir.
-- [ ] `web/src/lib/api/client.ts:70-76`: `/api/auth/` isteklerinde 401 için refresh deneme (2.5 eklediyse yalnızca doğrula). Yoksa yanlış şifrede sayfa `/login`'e yeniden yüklenir ve hata mesajı kaybolur.
-- [ ] `web/src/lib/api/auth.ts`: `logout(refreshToken)` fonksiyonu ekle.
-- [ ] `web/src/lib/hooks/use-auth.ts:34-38`: logout önce API'yi çağırsın (hata olsa da yerel temizlik yapılsın). `web/src/components/layout/profile-switcher.tsx:95` de bu hook'u kullansın.
+- [x] `InvalidCredentialsException` (yeni) ekle, 401'e eşle. Login handler'ı ve refresh handler'ın iki hata yolu bunu fırlatsın.
+- [x] `services/user-service/src/UserService.Infrastructure/Services/JwtTokenService.cs`: kaydederken (satır 75) ve ararken (satır 101) token'ın SHA-256 hash'ini kullan. İstemciye ham değer gider.
+- [x] Migration `HashRefreshTokens` (yeni): `DELETE FROM refresh_tokens;`. Düz metin kayıtlar silinir, herkes bir kez yeniden giriş yapar. `Down` veri geri getirmez.
+- [x] `AuthController`: `POST /api/auth/logout`, body `{ "refreshToken" }`, token'ı revoke eder, her durumda 204. Handler mevcut `ConsumeRefreshTokenAsync`'i çağırabilir.
+- [x] `web/src/lib/api/client.ts:70-76`: `/api/auth/` isteklerinde 401 için refresh deneme (2.5 eklediyse yalnızca doğrula). Yoksa yanlış şifrede sayfa `/login`'e yeniden yüklenir ve hata mesajı kaybolur.
+- [x] `web/src/lib/api/auth.ts`: `logout(refreshToken)` fonksiyonu ekle.
+- [x] `web/src/lib/hooks/use-auth.ts:34-38`: logout önce API'yi çağırsın (hata olsa da yerel temizlik yapılsın). `web/src/components/layout/profile-switcher.tsx:95` de bu hook'u kullansın.
 
 **Test:** `services/user-service/tests/UserService.UnitTests/Commands/LoginUserHandlerTests.cs:89-126` beklenen exception'ı güncelle. `services/user-service/tests/UserService.UnitTests/Services/JwtTokenServiceTests.cs:129` ve `:183` ham token ile arıyor; hash ile arasın. Yeni: `GenerateRefreshTokenAsync_StoresHashOnly`. HTTP testleri 2.1'de yazılır: `Login_WithInvalidPassword_ReturnsUnauthorized`, `Refresh_AfterLogout_ReturnsUnauthorized`.
 
@@ -748,11 +786,12 @@ Backend portlarını başka makinelere kapatan iş 1.1'dedir (`127.0.0.1` bağla
 **Sorun:** Kaynak kodda şifresi yazılı bir admin her ortamda oluşturuluyor (`services/user-service/src/UserService.Infrastructure/Persistence/DbSeeder.cs:15-22`, `services/user-service/src/UserService.Api/Program.cs:181-199`).
 
 **Yapılacaklar**
-- [ ] `Seed:DemoUsers` (varsayılan `false`, `services/user-service/src/UserService.Api/appsettings.json`) ve `Seed:DemoPassword` için typed options (K3). Flag açıkken şifre zorunlu ve Kural 8.3'e uygun. `DbSeeder` şifreyi buradan alsın; flag kapalıysa hiçbir şey eklemeden dönsün.
-- [ ] `docker-compose.override.yml`: `Seed__DemoUsers: "true"`, `Seed__DemoPassword: ${SEED_DEMO_PASSWORD:?SEED_DEMO_PASSWORD gerekli}`. `.env.example`'a boş `SEED_DEMO_PASSWORD=` ve kural notu ekle.
-- [ ] Seed hesabıyla giriş yapan script'lerden şifreyi kaldır, `SEED_DEMO_PASSWORD` env'den (yoksa `.env`'den) okunsun: `scripts/seed-catalog.sh:9`, `scripts/upload-test-video.sh:15`, `scripts/generate-interactions.sh:18`, `scripts/test-streaming.sh:13`, `scripts/test-search.sh:13`.
-- [ ] `scripts/test-e2e.sh:13` ve `scripts/test-subscription.sh:13` yalnızca yeni hesap açıyor. Kendi test şifrelerini kullanabilirler.
-- [ ] Yerel `.env`'e `SEED_DEMO_PASSWORD` ekle; `scripts/run-local.sh` (1.9) user-service'e `Seed__*` değerlerini versin, README'ye yaz.
+- [x] `Seed:DemoUsers` (varsayılan `false`, `services/user-service/src/UserService.Api/appsettings.json`) ve `Seed:DemoPassword` için typed options (K3). Flag açıkken şifre zorunlu ve Kural 8.3'e uygun. `DbSeeder` şifreyi buradan alsın; flag kapalıysa hiçbir şey eklemeden dönsün.
+- [x] `docker-compose.override.yml`: `Seed__DemoUsers: "true"`, `Seed__DemoPassword: ${SEED_DEMO_PASSWORD:?SEED_DEMO_PASSWORD gerekli}`. `.env.example`'a boş `SEED_DEMO_PASSWORD=` ve kural notu ekle.
+- [x] Seed hesabıyla giriş yapan script'lerden şifreyi kaldır, `SEED_DEMO_PASSWORD` env'den (yoksa `.env`'den) okunsun: `scripts/seed-catalog.sh:9`, `scripts/upload-test-video.sh:15`, `scripts/generate-interactions.sh:18`, `scripts/test-streaming.sh:13`, `scripts/test-search.sh:13`.
+- [x] `scripts/test-e2e.sh:13` ve `scripts/test-subscription.sh:13` yalnızca yeni hesap açıyor. Kendi test şifrelerini kullanabilirler.
+- [x] `scripts/run-local.sh` (1.9) user-service'e `Seed__*` değerlerini versin, README'ye yaz.
+- [ ] Yerel `.env`'e `SEED_DEMO_PASSWORD` ekle: en az 8 karakter, büyük harf, küçük harf ve rakam. `$`, `"` ve `\` kullanma. Boşsa compose başlamaz.
 - [ ] Mevcut volume'daki kullanıcılar eski şifreyle kalır. Değiştirmek için seed kullanıcılarını silip servisi yeniden başlat.
 
 **Test:** `services/user-service/tests/UserService.UnitTests/Persistence/DbSeederTests.cs` (yeni): `SeedAsync_WithConfiguredPassword_HashesThatPassword`, `SeedAsync_WhenDisabled_CreatesNoUsers`. Integration test bunu göremez, `Testing` ortamında seeder hiç çağrılmıyor (`services/user-service/src/UserService.Api/Program.cs:181`).
@@ -766,8 +805,8 @@ Backend portlarını başka makinelere kapatan iş 1.1'dedir (`127.0.0.1` bağla
 **Sorun:** Tam kart numarası `saga_states.state_data` içine yazılıyor (`services/subscription-service/src/SubscriptionService.Application/Sagas/SagaStateData.cs:7,20`, `services/subscription-service/src/SubscriptionService.Application/Sagas/SubscriptionSaga.cs:64`, `services/subscription-service/src/SubscriptionService.Application/Sagas/ChangePlanSaga.cs:69`).
 
 **Yapılacaklar**
-- [ ] İki `CardNumber` property'sini `CardLastFour` yap. Saga başında güvenli hesapla (4 karakterden kısa girdi patlamasın). Tam numara yalnızca `ChargeAsync`'e argüman olarak gitsin (`SubscriptionSaga.cs:84`, `ChangePlanSaga.cs:98`). `Payment` satırları `sagaData.CardLastFour` kullansın (`SubscriptionSaga.cs:213,262`, `ChangePlanSaga.cs:193,234,251`).
-- [ ] Migration `ScrubCardNumberFromSagaStates` (yeni). `Down` boş kalır, silinen veri dönmez.
+- [x] İki `CardNumber` property'sini `CardLastFour` yap. Saga başında güvenli hesapla (4 karakterden kısa girdi patlamasın). Tam numara yalnızca `ChargeAsync`'e argüman olarak gitsin (`SubscriptionSaga.cs:84`, `ChangePlanSaga.cs:98`). `Payment` satırları `sagaData.CardLastFour` kullansın (`SubscriptionSaga.cs:213,262`, `ChangePlanSaga.cs:193,234,251`).
+- [x] Migration `ScrubCardNumberFromSagaStates` (yeni). `Down` boş kalır, silinen veri dönmez.
 
 ```sql
 UPDATE saga_states
@@ -786,12 +825,12 @@ WHERE state_data LIKE '%"CardNumber"%';
 **Sorun:** `ValidationFilter` yalnızca action argüman tipine bakıyor (`services/user-service/src/UserService.Api/Filters/ValidationFilter.cs:16-36` ve subscription'daki eşi). user ve subscription'da controller içinde kurulan `RateContentCommand`, `CreateSubscriptionCommand`, `ChangePlanCommand` hiç validate edilmiyor.
 
 **Yapılacaklar**
-- [ ] user, subscription ve catalog servislerinin `Application` projesine ayrı ayrı `ValidationBehavior<TRequest,TResponse>` (yeni) ekle (Kural 2.1). `AddMediatR` içinde `cfg.AddOpenBehavior(typeof(ValidationBehavior<,>))` (`src/*.Api/Program.cs`: user `:115-116`, subscription `:81-82`, catalog `:75-76`).
-- [ ] Eksik validator'lar (yeni): `CreateProfile`, `AddToWatchlist` (`ContentId` en fazla 256), `CreateSeries`, `AddEpisode`. `scripts/seed-catalog.sh` verisi bunlardan geçmeli. 3.3'te handler'a konan validator çağrısını sil.
-- [ ] Pipeline, `EncodingResultConsumer`'ın gönderdiği `UpdateVideoStatusCommand`'ı da validate etmeye başlar. Geçerli mesajlar geçer; boş `ContentId` exception olur ve 5.3'e kadar kuyrukta döner.
-- [ ] Kart validator'larına `Length(13, 23)` ekle (`services/subscription-service/src/SubscriptionService.Application/Commands/CreateSubscription/CreateSubscriptionValidator.cs`, `services/subscription-service/src/SubscriptionService.Application/Commands/ChangePlan/ChangePlanValidator.cs`).
-- [ ] Sayfalama: query validator'larıyla `page >= 1`, `pageSize` 1-100 (Kural 5.5). Payment geçmişinde `limit` 1-100, `offset >= 0`. `services/catalog-service/src/CatalogService.Api/Controllers/SeriesController.cs:42` repository'yi doğrudan çağırdığı için orada `Math.Clamp` kullan.
-- [ ] Üç servisin exception middleware'i `ValidationException`'ı zaten 400'e çeviriyor, ek iş yok.
+- [x] user, subscription ve catalog servislerinin `Application` projesine ayrı ayrı `ValidationBehavior<TRequest,TResponse>` (yeni) ekle (Kural 2.1). `AddMediatR` içinde `cfg.AddOpenBehavior(typeof(ValidationBehavior<,>))` (`src/*.Api/Program.cs`: user `:115-116`, subscription `:81-82`, catalog `:75-76`).
+- [x] Eksik validator'lar (yeni): `CreateProfile`, `AddToWatchlist` (`ContentId` en fazla 256), `CreateSeries`, `AddEpisode`. `scripts/seed-catalog.sh` verisi bunlardan geçmeli. 3.3'te handler'a konan validator çağrısını sil.
+- [x] Pipeline, `EncodingResultConsumer`'ın gönderdiği `UpdateVideoStatusCommand`'ı da validate etmeye başlar. Geçerli mesajlar geçer. Consumer `ValidationException`'ı yakalar ve mesajı DLQ'ya gönderir; yoksa boş `ContentId` kuyrukta sonsuza kadar dönerdi.
+- [x] Kart validator'larına `Length(13, 23)` ekle (`services/subscription-service/src/SubscriptionService.Application/Commands/CreateSubscription/CreateSubscriptionValidator.cs`, `services/subscription-service/src/SubscriptionService.Application/Commands/ChangePlan/ChangePlanValidator.cs`).
+- [x] Sayfalama: query validator'larıyla `page` 1-1.000.000 (daha büyüğü `int` taşmasıyla 500 veriyordu), `pageSize` 1-100 (Kural 5.5). Payment geçmişinde `limit` 1-100, `offset >= 0`. `services/catalog-service/src/CatalogService.Api/Controllers/SeriesController.cs:42` repository'yi doğrudan çağırdığı için orada `Math.Clamp` kullan.
+- [x] Üç servisin exception middleware'i `ValidationException`'ı zaten 400'e çeviriyor, ek iş yok.
 
 **Test:** `Handle_WithInvalidCommand_ThrowsValidationException` (behavior), `RateContent_WithRatingOutOfRange_ReturnsBadRequest`, `CreateSubscription_WithShortCardNumber_ReturnsBadRequest`.
 
@@ -804,7 +843,7 @@ WHERE state_data LIKE '%"CardNumber"%';
 **Sorun:** İki eşzamanlı istek de ücret çekebiliyor. `TransactionId` geç atandığı için (`services/subscription-service/src/SubscriptionService.Application/Sagas/SubscriptionSaga.cs:249-266`) kaybeden istek iade almıyor. Ücret ve telafi istek token'ıyla çalışıyor (`:83-87`, `:130-131`).
 
 **Yapılacaklar**
-- [ ] `services/subscription-service/src/SubscriptionService.Infrastructure/Persistence/Configurations/SubscriptionConfiguration.cs`: filtered unique index. Migration (yeni) ve snapshot güncellenir.
+- [x] `services/subscription-service/src/SubscriptionService.Infrastructure/Persistence/Configurations/SubscriptionConfiguration.cs`: filtered unique index. Migration (yeni) ve snapshot güncellenir.
 
 ```csharp
 builder.HasIndex(s => s.UserId, "idx_subscriptions_user_id_open")
@@ -812,13 +851,14 @@ builder.HasIndex(s => s.UserId, "idx_subscriptions_user_id_open")
     .HasFilter("status IN ('Active','PendingPayment')");
 ```
 
-- [ ] Migration index'ten önce veriyi temizlesin: tüm `PendingPayment` satırları `Failed`, aynı kullanıcının fazla `Active` satırları (en yenisi hariç) `Cancelled`.
-- [ ] `services/subscription-service/src/SubscriptionService.Infrastructure/Persistence/SubscriptionUnitOfWork.cs:14-17`: bu index'in `23505` hatasını `ActiveSubscriptionExistsException`'a çevir (`userId`, `DbUpdateException.Entries` içindeki `Subscription`'dan alınır). `SubscriptionSaga.cs:116`: `catch (ActiveSubscriptionExistsException) when (!pendingPhaseCommitted) { throw; }` ekle (409 dönsün, 422 değil).
-- [ ] `ValidatePlanAsync` (`:139-156`): 5 dakikadan eski `PendingPayment` kaydını `Failed` yap (`ISubscriptionRepository`'ye yeni sorgu; `GetActiveByUserIdAsync` yalnızca `Active` döner). Yoksa yarıda kalan süreç kullanıcıyı kilitler.
-- [ ] İki saga'da `ChargeAsync` ve sonrası (kayıt, telafi) `CancellationToken.None` kullansın. `sagaData.TransactionId` ücretten hemen sonra atansın (`SubscriptionSaga.cs:87`, `services/subscription-service/src/SubscriptionService.Application/Sagas/ChangePlanSaga.cs:101` civarı).
-- [ ] Idempotency (plan yükseltmede index korumaz): isteğe bağlı `Idempotency-Key` header'ı, `saga_states.idempotency_key` (yeni kolon, `userId:key`, unique, NULL hariç). Tekrar gelen anahtar ücretten önce 409 alır. Header `services/subscription-service/src/SubscriptionService.Api/Controllers/SubscriptionsController.cs:28-70`'te okunur, command ile saga'ya taşınır. Unique ihlali UnitOfWork'te yeni bir conflict exception'a çevrilir ve iki saga'nın genel `catch`'ine takılmadan 409 döner.
-- [ ] `gateway/internal/middleware/cors.go:32-38`: `Idempotency-Key`'i izinli header'lara ekle. Web'den (`web/src/lib/api/subscription.ts:19-42`) önce veya aynı PR'da birleşmeli.
-- [ ] Web aynı form denemesinde aynı anahtarı (`crypto.randomUUID()`) göndersin, başarısız denemeden sonra yenilesin.
+- [x] Migration index'ten önce veriyi temizlesin: tüm `PendingPayment` satırları `Failed`, aynı kullanıcının fazla `Active` satırları (en yenisi hariç) `Cancelled`.
+- [x] `services/subscription-service/src/SubscriptionService.Infrastructure/Persistence/SubscriptionUnitOfWork.cs:14-17`: bu index'in `23505` hatasını `ActiveSubscriptionExistsException`'a çevir (`userId`, `DbUpdateException.Entries` içindeki `Subscription`'dan alınır). `SubscriptionSaga.cs:116`: `catch (ActiveSubscriptionExistsException) when (!pendingPhaseCommitted) { throw; }` ekle (409 dönsün, 422 değil).
+- [x] `ValidatePlanAsync` (`:139-156`): 5 dakikadan eski `PendingPayment` kaydını `Failed` yap (`ISubscriptionRepository`'ye yeni sorgu; `GetActiveByUserIdAsync` yalnızca `Active` döner). Yoksa yarıda kalan süreç kullanıcıyı kilitler.
+- [x] İki saga'da `ChargeAsync` ve sonrası (kayıt, telafi) `CancellationToken.None` kullansın. `sagaData.TransactionId` ücretten hemen sonra atansın (`SubscriptionSaga.cs:87`, `services/subscription-service/src/SubscriptionService.Application/Sagas/ChangePlanSaga.cs:101` civarı).
+- [x] Idempotency (plan yükseltmede index korumaz): isteğe bağlı `Idempotency-Key` header'ı, `saga_states.idempotency_key` (yeni kolon, `userId:key`, unique, NULL hariç). Tekrar gelen anahtar ücretten önce 409 alır. Header `services/subscription-service/src/SubscriptionService.Api/Controllers/SubscriptionsController.cs:28-70`'te okunur, command ile saga'ya taşınır. Unique ihlali UnitOfWork'te yeni bir conflict exception'a çevrilir ve iki saga'nın genel `catch`'ine takılmadan 409 döner.
+- [x] `gateway/internal/middleware/cors.go:32-38`: `Idempotency-Key`'i izinli header'lara ekle. Web'den (`web/src/lib/api/subscription.ts:19-42`) önce veya aynı PR'da birleşmeli.
+- [x] Web, form açılınca bir anahtar üretir ve yalnızca 422'den sonra yeniler. Zaman aşımı, 409, 429 ve 5xx'ten sonra ücret alınmış olabilir, bu yüzden aynı anahtar gider ve abonelik yeniden sorgulanır.
+- [x] Web kart numarasını Luhn ile de kontrol eder; API artık `1234567890123456` gibi numaraları reddediyor.
 
 **Test:** Mevcut `services/subscription-service/tests/SubscriptionService.UnitTests/Sagas/SubscriptionSagaTests.cs` ve `services/subscription-service/tests/SubscriptionService.UnitTests/Sagas/ChangePlanSagaTests.cs` yeni parametreye göre güncellenir. Yeni: `ExecuteAsync_DuplicatePendingInsert_ThrowsConflictWithoutCharge`, `ExecuteAsync_RequestCancelledAfterCharge_CompletesOrRefunds`, `ExecuteAsync_FailureAfterCharge_RefundsTransaction`, `ChangePlan_WithRepeatedIdempotencyKey_ChargesOnce`. InMemory provider unique index uygulamaz. Index'i elle iki paralel `curl` ile doğrula.
 
@@ -831,10 +871,11 @@ builder.HasIndex(s => s.UserId, "idx_subscriptions_user_id_open")
 **Sorun:** İstemci IP'si istemcinin yazdığı header'dan okunuyor (`gateway/internal/middleware/ratelimit.go:129-145`). Her istekte farklı değer yeni bir bucket açıyor.
 
 **Yapılacaklar**
-- [ ] `extractClientIP` yalnızca `RemoteAddr` kullansın. Önde güvenilen proxy yok. Gelen `X-Forwarded-For` ve `X-Real-IP` header'larını sil.
-- [ ] `POST /api/auth/login|register|refresh` için ikinci bucket (`ratelimit:auth:<ip>`). `NewRateLimiter` imzasını bozmadan ayrı bir setter ile ver (`gateway/cmd/gateway/main.go:109-113`).
-- [ ] `gateway/config.yaml:10-13` ve `gateway/internal/config/config.go:44-49`: `auth_requests_per_second: 0.2`, `auth_burst: 10`. `SetDefault` ekleme (K2); 1.2 henüz girmediyse geçici olarak eklenir.
-- [ ] Docker altında istemciler aynı IP görünebilir. Test script'leri art arda koşunca 429 alırsa burst'ü artır.
+- [x] `extractClientIP` yalnızca `RemoteAddr` kullansın. Önde güvenilen proxy yok. Gelen `X-Forwarded-For` ve `X-Real-IP` header'larını sil.
+- [x] `/api/auth/` altındaki her POST için ikinci bucket (`ratelimit:auth:<ip>`), `logout` hariç. Üç yolu tek tek saymak yetmez: ASP.NET `/api/auth/Login` adresini de kabul eder.
+- [x] Yolunda `.` veya `..` parçası olan istek 400 alır (`gateway/internal/middleware/path.go`). `/api/users/%2e%2e/auth/login` gateway'e `/api/users` görünüyor, user-service'te girişi çalıştırıyordu; limit böyle aşılıyordu. `NewRateLimiter` imzasını bozmadan ayrı bir setter ile ver (`gateway/cmd/gateway/main.go:109-113`).
+- [x] `gateway/config.yaml:10-13` ve `gateway/internal/config/config.go:44-49`: `auth_requests_per_second: 0.2`, `auth_burst: 10`. `SetDefault` ekleme (K2); 1.2 henüz girmediyse geçici olarak eklenir.
+- [x] Docker altında istemciler aynı IP görünebilir. Test script'leri art arda koşunca 429 alırsa burst'ü artır.
 
 **Test:** `gateway/internal/middleware/ratelimit_test.go`: eski `TestExtractClientIP_XForwardedFor`, `TestExtractClientIP_XRealIP` ve `TestSplitFirst` silinir (`splitFirst` de gider). Yeni: `Middleware_WithRotatingForwardedFor_StillLimits`, `Middleware_LoginOverBurst_Returns429`.
 
@@ -847,8 +888,8 @@ builder.HasIndex(s => s.UserId, "idx_subscriptions_user_id_open")
 **Sorun:** Tier filtresi yalnızca master playlist'te var (`services/streaming-service/internal/handler/manifest.go:106-111`). Basic kullanıcı `4k/playlist.m3u8` ve segment'leri doğrudan alabiliyor (`manifest.go:90`, `services/streaming-service/internal/handler/segment.go:29`).
 
 **Yapılacaklar**
-- [ ] `services/streaming-service/internal/hls/quality.go`: `IsAllowed(tier, label)` (yeni). Bilinmeyen etiket reddedilir.
-- [ ] `services/streaming-service/internal/middleware/subscription.go:9-30`: `r.PathValue("quality")` doluysa kontrol et, izin yoksa 403. `services/streaming-service/cmd/streaming/main.go:264-274` zaten üç route'u bu middleware'den geçiriyor.
+- [x] `services/streaming-service/internal/hls/quality.go`: `IsAllowed(tier, label)` (yeni). Bilinmeyen etiket reddedilir.
+- [x] `services/streaming-service/internal/middleware/subscription.go:9-30`: `r.PathValue("quality")` doluysa kontrol et, izin yoksa 403. `services/streaming-service/cmd/streaming/main.go:264-274` zaten üç route'u bu middleware'den geçiriyor.
 
 **Test:** `services/streaming-service/internal/middleware/subscription_test.go`: `Subscription_BasicUserRequests4k_Returns403`, `Subscription_PremiumUserRequests4k_Passes`.
 
@@ -861,9 +902,9 @@ builder.HasIndex(s => s.UserId, "idx_subscriptions_user_id_open")
 **Sorun:** Gateway her origin'e izin veriyor (`gateway/internal/middleware/cors.go:23`). Kural 8.2 yalnızca bilinen origin'leri istiyor.
 
 **Yapılacaklar**
-- [ ] `gateway/config.yaml`: `cors.allowed_origins: ["http://localhost:3001"]`. `gateway/internal/config/config.go`: `CORSConfig`; `validate` boş listeyi ve `*` değerini reddetsin.
-- [ ] `cors.go:21`: `DefaultCORSOptions(allowedOrigins []string)`. Çağıran: `gateway/cmd/gateway/main.go:131`.
-- [ ] Başka origin gerekirse `GATEWAY_CORS_ALLOWED_ORIGINS=http://a,http://b`. Viper virgülle ayrılmış değeri listeye çevirir.
+- [x] `gateway/config.yaml`: `cors.allowed_origins: ["http://localhost:3001"]`. `gateway/internal/config/config.go`: `CORSConfig`; `validate` boş listeyi ve `*` değerini reddetsin.
+- [x] `cors.go:21`: `DefaultCORSOptions(allowedOrigins []string)`. Çağıran: `gateway/cmd/gateway/main.go:131`.
+- [x] Başka origin gerekirse `GATEWAY_CORS_ALLOWED_ORIGINS=http://a,http://b`. Viper virgülle ayrılmış değeri listeye çevirir. `docker-compose.yml` değişkeni gateway'e geçirir; boşsa `config.yaml` geçerlidir.
 
 **Test:** `gateway/internal/middleware/cors_test.go:11,30,101,126,152` yeni imzaya uyar. Yeni: `CORS_UnknownOrigin_OmitsAllowOriginHeader`, `Load_WithWildcardOrigin_ReturnsError`.
 

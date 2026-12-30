@@ -2,6 +2,11 @@ import axios from 'axios';
 
 import type { ApiError } from '@/lib/types/common';
 
+/** HTTP status of a failed request, or undefined when no answer arrived. */
+export function getErrorStatus(error: unknown): number | undefined {
+  return axios.isAxiosError(error) ? error.response?.status : undefined;
+}
+
 /**
  * Extracts a human-readable error message from various error shapes
  * returned by backend services (Axios errors, ApiError, generic errors).

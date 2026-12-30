@@ -9,8 +9,13 @@
 
 set -euo pipefail
 
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/lib-env.sh
+source "$ROOT_DIR/scripts/lib-env.sh"
+load_env_file "${ENV_FILE:-$ROOT_DIR/.env}"
+
 API_URL="${API_URL:-http://localhost:8081}"
-SEED_PASSWORD="${SEED_PASSWORD:-SeedPass123@}"
+: "${SEED_DEMO_PASSWORD:?set SEED_DEMO_PASSWORD in the environment or in .env}"
 CONTENT_ID="${CONTENT_ID:-}"
 
 PASS=0
@@ -51,7 +56,7 @@ login_as() {
   local RESP
   RESP=$(curl -s -w "\n%{http_code}" -X POST "${API_URL}/api/auth/login" \
     -H "Content-Type: application/json" \
-    -d "{\"email\": \"${EMAIL}\", \"password\": \"${SEED_PASSWORD}\"}")
+    -d "{\"email\": \"${EMAIL}\", \"password\": \"${SEED_DEMO_PASSWORD}\"}")
 
   local STATUS
   STATUS=$(echo "$RESP" | tail -1)

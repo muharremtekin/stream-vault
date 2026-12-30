@@ -17,10 +17,11 @@ type CORSOptions struct {
 	MaxAge           int // Preflight cache duration in seconds.
 }
 
-// DefaultCORSOptions returns a sensible default CORS configuration.
-func DefaultCORSOptions() CORSOptions {
+// DefaultCORSOptions returns the gateway's CORS configuration for the given
+// browser origins.
+func DefaultCORSOptions(allowedOrigins []string) CORSOptions {
 	return CORSOptions{
-		AllowedOrigins: []string{"*"},
+		AllowedOrigins: allowedOrigins,
 		AllowedMethods: []string{
 			http.MethodGet,
 			http.MethodPost,
@@ -35,6 +36,7 @@ func DefaultCORSOptions() CORSOptions {
 			"Content-Type",
 			"X-Requested-With",
 			"X-Profile-Id",
+			"Idempotency-Key",
 		},
 		ExposedHeaders:   []string{"X-Request-Id", "X-Correlation-Id"},
 		AllowCredentials: false,

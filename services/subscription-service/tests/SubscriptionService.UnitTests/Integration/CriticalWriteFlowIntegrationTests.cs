@@ -40,7 +40,7 @@ public class CriticalWriteFlowIntegrationTests
             unitOfWork,
             paymentGateway);
 
-        var result = await saga.ExecuteAsync(Guid.NewGuid(), plan.Id, "4242424242424242", CancellationToken.None);
+        var result = await saga.ExecuteAsync(Guid.NewGuid(), plan.Id, "4242424242424242", null, CancellationToken.None);
 
         result.Status.Should().Be(SubscriptionStatus.Active);
         unitOfWork.SaveCallCount.Should().Be(2);
@@ -82,7 +82,7 @@ public class CriticalWriteFlowIntegrationTests
             paymentGateway,
             new ThrowingInvoiceRepository(new InvoiceRepository(context)));
 
-        var act = () => saga.ExecuteAsync(Guid.NewGuid(), plan.Id, "4242424242424242", CancellationToken.None);
+        var act = () => saga.ExecuteAsync(Guid.NewGuid(), plan.Id, "4242424242424242", null, CancellationToken.None);
 
         await act.Should().ThrowAsync<PaymentFailedException>();
 
@@ -146,6 +146,7 @@ public class CriticalWriteFlowIntegrationTests
             subscription.Id,
             premiumPlan.Id,
             "4242424242424242",
+            null,
             CancellationToken.None);
 
         result.PlanId.Should().Be(premiumPlan.Id);
@@ -204,6 +205,7 @@ public class CriticalWriteFlowIntegrationTests
             subscription.Id,
             premiumPlan.Id,
             "4242424242424242",
+            null,
             CancellationToken.None);
 
         await act.Should().ThrowAsync<PaymentFailedException>();

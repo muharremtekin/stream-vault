@@ -22,13 +22,13 @@ public class RefreshTokenHandler : IRequestHandler<RefreshTokenCommand, AuthResp
         var userId = await _tokenService.ConsumeRefreshTokenAsync(request.RefreshToken, cancellationToken);
         if (userId is null)
         {
-            throw new InvalidOperationException("Invalid or expired refresh token.");
+            throw new InvalidCredentialsException("Invalid or expired refresh token.");
         }
 
         var user = await _userRepository.GetSummaryByIdAsync(userId.Value, cancellationToken);
         if (user is null)
         {
-            throw new UserNotFoundException("User associated with refresh token not found.");
+            throw new InvalidCredentialsException("Invalid or expired refresh token.");
         }
 
         var tokenUser = new User

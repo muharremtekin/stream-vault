@@ -6,6 +6,8 @@ namespace SubscriptionService.Infrastructure.Persistence.Configurations;
 
 public class SubscriptionConfiguration : IEntityTypeConfiguration<Subscription>
 {
+    public const string OpenSubscriptionIndex = "idx_subscriptions_user_id_open";
+
     public void Configure(EntityTypeBuilder<Subscription> builder)
     {
         builder.ToTable("subscriptions");
@@ -23,6 +25,11 @@ public class SubscriptionConfiguration : IEntityTypeConfiguration<Subscription>
 
         builder.HasIndex(s => s.UserId)
             .HasDatabaseName("idx_subscriptions_user_id");
+
+        // One open subscription per user, also for requests that run in parallel.
+        builder.HasIndex(s => s.UserId, OpenSubscriptionIndex)
+            .IsUnique()
+            .HasFilter("status IN ('Active','PendingPayment')");
 
         builder.Property(s => s.PlanId)
             .HasColumnName("plan_id")

@@ -41,6 +41,8 @@ services:
   user-service:
     environment:
       ASPNETCORE_ENVIRONMENT: Development
+      Seed__DemoUsers: "true"
+      Seed__DemoPassword: ${SEED_DEMO_PASSWORD:?SEED_DEMO_PASSWORD gerekli}
     ports:
       - "127.0.0.1:5001:8080"
 

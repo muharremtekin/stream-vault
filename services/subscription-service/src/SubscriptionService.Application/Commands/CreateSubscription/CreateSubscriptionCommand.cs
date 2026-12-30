@@ -5,7 +5,8 @@ namespace SubscriptionService.Application.Commands.CreateSubscription;
 public record CreateSubscriptionCommand(
     Guid UserId,
     Guid PlanId,
-    string CardNumber
+    string CardNumber,
+    string? IdempotencyKey = null
 ) : IRequest<CreateSubscriptionResult>;
 
 public record CreateSubscriptionResult(
