@@ -99,6 +99,13 @@ public class SubscriptionSyncConsumer : BackgroundService
                 await HandleMessageAsync(routingKey, json, stoppingToken);
                 await channel.BasicAckAsync(ea.DeliveryTag, multiple: false, cancellationToken: stoppingToken);
             }
+            catch (JsonException ex)
+            {
+                // A redelivery cannot fix the body, so it goes to the dead-letter queue.
+                activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+                _logger.LogError(ex, "Rejecting unreadable subscription sync message");
+                await channel.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: false, cancellationToken: stoppingToken);
+            }
             catch (Exception ex)
             {
                 activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
@@ -118,7 +125,7 @@ public class SubscriptionSyncConsumer : BackgroundService
         await tcs.Task;
     }
 
-    private async Task HandleMessageAsync(string routingKey, string json, CancellationToken cancellationToken)
+    internal async Task HandleMessageAsync(string routingKey, string json, CancellationToken cancellationToken)
     {
         using var scope = _scopeFactory.CreateScope();
         var userRepository = scope.ServiceProvider.GetRequiredService<IUserRepository>();
@@ -126,36 +133,18 @@ public class SubscriptionSyncConsumer : BackgroundService
         switch (routingKey)
         {
             case "subscription.created":
-                var created = JsonSerializer.Deserialize<SubscriptionCreatedMessage>(json, JsonOptions);
-                if (created is not null)
-                {
-                    await UpdateUserTierAsync(userRepository, created.UserId, created.Tier, cancellationToken);
-                    _logger.LogInformation(
-                        "Updated user {UserId} tier to {Tier} after subscription created",
-                        created.UserId, created.Tier);
-                }
+                var created = ReadData<SubscriptionCreatedMessage>(json);
+                await UpdateUserTierAsync(userRepository, created.UserId, created.Tier, cancellationToken);
                 break;
 
             case "subscription.cancelled":
-                var cancelled = JsonSerializer.Deserialize<SubscriptionCancelledMessage>(json, JsonOptions);
-                if (cancelled is not null)
-                {
-                    await UpdateUserTierAsync(userRepository, cancelled.UserId, "Free", cancellationToken);
-                    _logger.LogInformation(
-                        "Updated user {UserId} tier to Free after subscription cancelled",
-                        cancelled.UserId);
-                }
+                var cancelled = ReadData<SubscriptionCancelledMessage>(json);
+                await UpdateUserTierAsync(userRepository, cancelled.UserId, "Free", cancellationToken);
                 break;
 
             case "plan.changed":
-                var changed = JsonSerializer.Deserialize<PlanChangedMessage>(json, JsonOptions);
-                if (changed is not null)
-                {
-                    await UpdateUserTierAsync(userRepository, changed.UserId, changed.NewTier, cancellationToken);
-                    _logger.LogInformation(
-                        "Updated user {UserId} tier from {OldTier} to {NewTier} after plan changed",
-                        changed.UserId, changed.OldTier, changed.NewTier);
-                }
+                var changed = ReadData<PlanChangedMessage>(json);
+                await UpdateUserTierAsync(userRepository, changed.UserId, changed.NewTier, cancellationToken);
                 break;
 
             default:
@@ -164,12 +153,39 @@ public class SubscriptionSyncConsumer : BackgroundService
         }
     }
 
-    private static async Task UpdateUserTierAsync(
+    // Messages published before the event envelope carry the fields at the root.
+    private static T ReadData<T>(string json) where T : class, ISubscriptionMessage
+    {
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+        var data = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("data", out var inner)
+            ? inner
+            : root;
+
+        var message = data.Deserialize<T>(JsonOptions);
+        if (message is null || message.UserId == Guid.Empty)
+        {
+            throw new JsonException("Subscription message has no userId.");
+        }
+
+        return message;
+    }
+
+    private async Task UpdateUserTierAsync(
         IUserRepository userRepository,
         Guid userId,
         string tierString,
         CancellationToken cancellationToken)
     {
+        // Admin is a role, not a plan, so no event may grant it.
+        if (!Enum.TryParse<SubscriptionTier>(tierString, ignoreCase: true, out var tier)
+            || !Enum.IsDefined(tier)
+            || tier == SubscriptionTier.Admin)
+        {
+            _logger.LogWarning("Unknown subscription tier {Tier} for user {UserId}", tierString, userId);
+            return;
+        }
+
         var user = await userRepository.GetByIdAsync(userId, cancellationToken);
         if (user is null)
         {
@@ -182,12 +198,10 @@ public class SubscriptionSyncConsumer : BackgroundService
             return;
         }
 
-        if (Enum.TryParse<SubscriptionTier>(tierString, ignoreCase: true, out var tier))
-        {
-            user.Role = tier;
-            user.UpdatedAt = DateTime.UtcNow;
-            await userRepository.UpdateAsync(user, cancellationToken);
-        }
+        user.Role = tier;
+        user.UpdatedAt = DateTime.UtcNow;
+        await userRepository.UpdateAsync(user, cancellationToken);
+        _logger.LogInformation("Updated user {UserId} tier to {Tier}", userId, tier);
     }
 
     private static readonly JsonSerializerOptions JsonOptions = new()
