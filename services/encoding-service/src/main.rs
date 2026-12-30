@@ -31,7 +31,7 @@ use tracing_subscriber::EnvFilter;
 
 use crate::messaging::consumer::JobConsumer;
 use crate::messaging::publisher::ResultPublisher;
-use crate::pipeline::orchestrator::PipelineOrchestrator;
+use crate::pipeline::orchestrator::{delete_leftover_job_dirs, PipelineOrchestrator};
 use crate::storage::minio::MinIOClient;
 use crate::storage::StorageClient;
 
@@ -178,6 +178,9 @@ async fn main() -> anyhow::Result<()> {
 
     // Create temp directory
     tokio::fs::create_dir_all(&cfg.encoding.temp_dir).await?;
+    if let Err(e) = delete_leftover_job_dirs(&cfg.encoding.temp_dir).await {
+        warn!(error = %e, "failed to delete leftover job directories");
+    }
 
     // Storage
     let storage: Arc<dyn StorageClient> = Arc::new(MinIOClient::new(&cfg.minio).await?);

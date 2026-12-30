@@ -22,6 +22,10 @@ pub trait JobProcessor: Send + Sync {
     async fn mark_queued(&self, _job: &EncodingJob) {}
 
     async fn process(&self, job: EncodingJob) -> Result<()>;
+
+    /// Called once per job, after its last attempt failed. Not called for
+    /// `EncodingError::Publish`: the video is encoded.
+    async fn on_failed(&self, _job: &EncodingJob, _error: &EncodingError) {}
 }
 
 pub struct JobConsumer {
@@ -110,6 +114,61 @@ mod tests {
 
         assert!(runner(processor.clone(), 0).run(job(1)).await.is_err());
         assert_eq!(1, processor.attempts.load(Ordering::SeqCst));
+    }
+
+    /// Fails every attempt with the same error.
+    struct FailingProcessor {
+        error: fn() -> EncodingError,
+        attempts: AtomicUsize,
+        failed_events: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl JobProcessor for FailingProcessor {
+        async fn process(&self, _job: EncodingJob) -> Result<()> {
+            self.attempts.fetch_add(1, Ordering::SeqCst);
+            Err((self.error)())
+        }
+
+        async fn on_failed(&self, _job: &EncodingJob, _error: &EncodingError) {
+            self.failed_events.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// Returns the number of attempts and of failed events with 3 retries.
+    async fn run_failing(error: fn() -> EncodingError) -> (usize, usize) {
+        let processor = Arc::new(FailingProcessor {
+            error,
+            attempts: AtomicUsize::new(0),
+            failed_events: AtomicUsize::new(0),
+        });
+
+        assert!(runner(processor.clone(), 3).run(job(1)).await.is_err());
+        (
+            processor.attempts.load(Ordering::SeqCst),
+            processor.failed_events.load(Ordering::SeqCst),
+        )
+    }
+
+    #[tokio::test]
+    async fn run_publishes_failed_once_after_retries() {
+        let counts = run_failing(|| EncodingError::Transcode("ffmpeg failed".into())).await;
+
+        assert_eq!((4, 1), counts);
+    }
+
+    #[tokio::test]
+    async fn run_does_not_retry_validation_error() {
+        let counts = run_failing(|| EncodingError::Validation("file is empty".into())).await;
+
+        assert_eq!((1, 1), counts);
+    }
+
+    #[tokio::test]
+    async fn run_does_not_retry_or_fail_the_job_after_publish_error() {
+        let counts = run_failing(|| EncodingError::Publish("broker is away".into())).await;
+
+        assert_eq!((1, 0), counts);
     }
 
     struct BlockingProcessor {
@@ -273,7 +332,15 @@ impl JobRunner {
         for retry in 0..=self.max_retries {
             match self.processor.process(job.clone()).await {
                 Ok(()) => return Ok(()),
-                Err(error) if retry < self.max_retries => {
+                // A new attempt cannot repair a bad file, and after a publish error
+                // the video is already encoded
+                Err(error)
+                    if retry < self.max_retries
+                        && !matches!(
+                            error,
+                            EncodingError::Validation(_) | EncodingError::Publish(_)
+                        ) =>
+                {
                     warn!(
                         job_id = %job.job_id,
                         error = %error,
@@ -283,7 +350,12 @@ impl JobRunner {
                     );
                     tokio::time::sleep(self.retry_delay).await;
                 }
-                Err(error) => return Err(error),
+                Err(error) => {
+                    if !matches!(error, EncodingError::Publish(_)) {
+                        self.processor.on_failed(&job, &error).await;
+                    }
+                    return Err(error);
+                }
             }
         }
 
@@ -485,7 +557,7 @@ impl JobConsumer {
                     error!(
                         job_id = %job.job_id,
                         error = %e,
-                        "job failed after all retries, sending to DLX"
+                        "job failed, sending to DLX"
                     );
                     let _ = delivery
                         .nack(BasicNackOptions {

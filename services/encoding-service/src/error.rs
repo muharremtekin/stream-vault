@@ -38,6 +38,10 @@ pub enum EncodingError {
     #[error("ffmpeg not found or not executable")]
     FFmpegNotFound,
 
+    /// The video is encoded, but its result could not be sent.
+    #[error("publish error: {0}")]
+    Publish(String),
+
     #[error("job was not started, the consumer is stopping")]
     NotStarted,
 

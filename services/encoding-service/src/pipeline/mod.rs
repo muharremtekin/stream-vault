@@ -42,3 +42,24 @@ pub struct ThumbnailFile {
     pub width: u32,
     pub height: u32,
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    /// Writes a shell script that stands in for ffmpeg or ffprobe.
+    pub(super) fn write_script(path: &Path, script: &str) {
+        // Another process writes it: a child that a parallel test starts could
+        // inherit our open file, and a file open for writing cannot be executed.
+        let written = std::process::Command::new("sh")
+            .args([
+                "-c",
+                r#"printf '#!/bin/sh\n%s\n' "$1" > "$0" && chmod +x "$0""#,
+            ])
+            .arg(path)
+            .arg(script)
+            .status()
+            .unwrap();
+        assert!(written.success());
+    }
+}

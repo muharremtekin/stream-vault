@@ -209,6 +209,28 @@ pub async fn fail_job(store: &JobStore, job_id: &str, error: &str) {
     }
 }
 
+/// A store for tests that do not read it. Its server answers every command
+/// with "nil", so the tests need no Redis.
+#[cfg(test)]
+pub(crate) async fn unread_store() -> JobStore {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let (reader, mut writer) = socket.split();
+        let mut lines = BufReader::new(reader).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            // Every command is an array, and only arrays start with "*"
+            if line.starts_with('*') && writer.write_all(b"$-1\r\n").await.is_err() {
+                return;
+            }
+        }
+    });
+    JobStore::new(&format!("redis://{address}")).await.unwrap()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
