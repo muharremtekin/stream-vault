@@ -49,7 +49,7 @@ test-coverage:
 # ---- Docker ----
 
 docker-build:
-	docker build -t $(DOCKER_IMAGE):$(DOCKER_TAG) .
+	docker build --build-context proto=../../proto -t $(DOCKER_IMAGE):$(DOCKER_TAG) .
 
 docker-run:
 	docker run -d \

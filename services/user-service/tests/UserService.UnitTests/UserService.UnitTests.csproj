@@ -26,6 +26,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\UserService.Api\UserService.Api.csproj" />
     <ProjectReference Include="..\..\src\UserService.Application\UserService.Application.csproj" />
     <ProjectReference Include="..\..\src\UserService.Domain\UserService.Domain.csproj" />
     <ProjectReference Include="..\..\src\UserService.Infrastructure\UserService.Infrastructure.csproj" />

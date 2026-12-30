@@ -14,6 +14,8 @@ COPY src/UserService.Api/*.csproj UserService.Api/
 RUN dotnet restore UserService.Api/UserService.Api.csproj
 
 # Copy all source code and build
+# The .proto files live outside this context: --build-context proto=../../proto
+COPY --from=proto . /proto
 COPY src/ .
 RUN dotnet build UserService.Api/UserService.Api.csproj -c Release --no-restore
 
@@ -34,11 +36,12 @@ RUN addgroup --system --gid 1001 appgroup && \
 COPY --from=publish /app/publish .
 
 # Set environment variables
-ENV ASPNETCORE_URLS=http://+:8080
+ENV Kestrel__Endpoints__Http__Url=http://+:8080
+ENV Kestrel__Endpoints__Grpc__Url=http://+:50056
 ENV ASPNETCORE_ENVIRONMENT=Production
 ENV DOTNET_RUNNING_IN_CONTAINER=true
 
-EXPOSE 8080
+EXPOSE 8080 50056
 
 # Switch to non-root user
 USER appuser
