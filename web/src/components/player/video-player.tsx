@@ -155,7 +155,10 @@ export function VideoPlayer({
         onEnded={() => { setIsPlaying(false); setIsEnded(true); }}
         onWaiting={() => setIsBuffering(true)}
         onCanPlay={() => setIsBuffering(false)}
-        onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+        onTimeUpdate={({ currentTarget: v }) => {
+          // Without data the time is 0: hls.js is reloading the video
+          if (v.readyState > 0) setCurrentTime(v.currentTime);
+        }}
         onDurationChange={(e) => setDuration(e.currentTarget.duration)}
       />
       <PlayerOverlay

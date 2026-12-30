@@ -37,6 +37,24 @@ export async function saveProgress(
   return response.data;
 }
 
+/** Saves while the page closes: the browser finishes a keepalive request, but drops the ones axios sends. */
+export function saveProgressOnExit(contentId: string, data: SaveProgressRequest): void {
+  const { accessToken, activeProfile } = useAuthStore.getState();
+
+  void fetch(`${API_URL}/api/stream/${contentId}/progress`, {
+    method: 'POST',
+    keepalive: true,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      ...(activeProfile ? { 'X-Profile-Id': activeProfile.id } : {}),
+    },
+    body: JSON.stringify(data),
+  }).catch(() => {
+    // The page is gone, nobody is left to tell
+  });
+}
+
 export async function getContinueWatching(
   limit?: number
 ): Promise<ContinueWatchingResponse> {
