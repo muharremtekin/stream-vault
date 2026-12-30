@@ -119,6 +119,17 @@ Compose refuses to start while any of these is empty in `.env`:
 
 `POSTGRES_USER` and `RABBITMQ_USER` are optional and default to `streamvault`.
 
+### Sample Content
+
+On its first start `catalog-service` writes 30 sample titles straight to its empty database, without events. Search and recommendations do not know them until you run these once (they need `curl` and `jq`):
+
+```bash
+./scripts/seed-search-index.sh
+./scripts/republish-catalog.sh
+```
+
+Content created through the API reaches both by itself.
+
 ### Profiles and Tracing
 
 `COMPOSE_PROFILES` in `.env` selects the optional parts. `.env.example` sets it to `elasticsearch`, which the Search Service needs; without that profile `/api/search` does not work.

@@ -688,9 +688,9 @@ Docker'da denenenler:
 
 Script'lerde kalan ve bu aşamadan gelmeyen hatalar:
 
-- `scripts/test-search.sh`: yeni film arama dizinine düşmüyor (4.2). Diğer kontroller için önce `scripts/seed-search-index.sh` gerekir. `scripts/test-e2e.sh` de dolu dizin ister.
-- `scripts/test-subscription.sh`: iptalden sonra `/api/subscriptions/me` ve faturalar 404 (4.8). `set -e` yüzünden script burada durur, son bölümleri çalışmaz.
-- `scripts/test-api.sh`: hız limitini `/health` ile deniyor, oysa `/health` limite girmez. `/api/plans` ile 429 geldi. Script'te adres değişmeli.
+- [x] `scripts/test-search.sh`: yeni film arama dizinine düşmüyordu. 4.2 ile düzeldi; script'ler artık dizini elle doldurmadan geçiyor.
+- [x] `scripts/test-subscription.sh`: iptalden sonra `/api/subscriptions/me` ve faturalar 404 dönüyor, script yarıda kalıyordu. 4.8 ile düzeldi.
+- [x] `scripts/test-api.sh`: hız limitini `/health` ile deniyordu, oysa `/health` limite girmez. Artık `/api/plans` kullanıyor.
 
 Denemede bulunan ve düzeltilen:
 
@@ -699,7 +699,7 @@ Denemede bulunan ve düzeltilen:
 Denemede bulunan ve açık kalan:
 
 - [ ] `web/src/components/admin/admin-guard.tsx`: admin sayfası yenilenince ya da adresi doğrudan açılınca `/browse`'a atıyor, çünkü kontrol oturum bilgisi tarayıcıdan okunmadan çalışıyor. Menüden gidilince çalışıyor.
-- [ ] Plan özellikleri abonelik sayfasında ham JSON olarak görünüyor (`["Ad-supported"`).
+- [x] Plan özellikleri abonelik sayfasında ham JSON olarak görünüyordu (`["Ad-supported"`). Event aşamasında düzeldi.
 
 Bilinen sınırlar:
 
@@ -926,6 +926,37 @@ builder.HasIndex(s => s.UserId, "idx_subscriptions_user_id_open")
 
 Bugün hiçbir catalog event'i tüketilemiyor: payload iki kez JSON'a çevriliyor. Ayrıca encode sonucu catalog'a hiç yazılmıyor.
 
+**Durum (30 Aralık 2026):** 4.1 - 4.3 ve 4.5 - 4.11'in kodu `fix/platform/events` dalında (4.4 daha önce bitmişti). Birim testleri geçti: user 79, catalog 110, subscription 115, encoding 47, web ve dört Go servisi. Docker'da ayrı ve boş bir compose projesinde denendi. Mevcut volume'lar bu sürümle henüz açılmadı.
+
+Docker'da denenenler:
+
+- [x] `test-e2e.sh` 40/40, `test-subscription.sh` 46/46, `test-search.sh` 32/32, `test-api.sh` 15/15, `upload-test-video.sh` 20/20, `test-streaming.sh` 23/23. Arama dizini elle doldurulmadı, event'ler doldurdu.
+- [x] Yeni film, dizi ve bölüm aramaya ve `content_features`'a düşüyor. Normal akış `streamvault.dead-letters`'a mesaj bırakmıyor, `contentId`'si boş mesaj bir kez düşüyor (4.1, 4.2).
+- [x] Biten video `complete`, `100` olarak yazılıyor, izlenme sayısı artıyor, puan kaydediliyor (4.5).
+- [x] Abonelik, plan değişikliği, iptal, dönem sonu, yeniden abonelik. Aynı anda iki iptal 200 ve 409. İptalden sonra tier dönem sonuna kadar kalıyor, sonra `Free` oluyor. Eski düz mesajlar da okunuyor (4.6 - 4.8).
+- [x] İki migration, eski biçimde hazırlanmış satırlarla gerçek Postgres'te: yalnız beklenen satırlar değişti (4.5, 4.8).
+- [x] Yükleyen admin "Video Hazır" bildirimini sayfada görüyor, maili kayıtlı adresine geliyor (4.9 - 4.11).
+- [x] `user-service` kapalıyken abonelik 201, uygulama içi bildirim geliyor, mail kanalı `failed`. Log'larda e-posta adresi yok (4.11).
+- [x] `scripts/republish-catalog.sh` 46 içeriğin hepsini hatasız yayınladı (4.3).
+
+Denemede bulunan ve düzeltilen:
+
+- Arama servisi boş sonuçları da 5 dakika saklıyordu. Dizine düşmeden önce aranan film bu süre boyunca bulunamıyordu. Boş sonuç artık saklanmıyor.
+- `scripts/test-e2e.sh` film adını 20 karakterde kesip arıyordu, kelime ortadan bölününce sonuç çıkmıyordu.
+
+Mevcut verinin olduğu makinede bir kez yapılacak:
+
+- [ ] `scripts/seed-search-index.sh`, `scripts/republish-catalog.sh` ve eski DLQ mesajlarının temizliği (4.3).
+
+Bilinen sınırlar:
+
+- Migration'ın yeniden `Active` yaptığı aboneliklerin kullanıcı tier'ı `Free` kalır, elle düzeltilir (4.8).
+- İptal, süre bitimi ve plan değişikliği için mail şablonu yok; bu olaylarda yalnız uygulama içi bildirim gider.
+- Adres sorgusu başarısız olursa mail yeniden denenmez.
+- Mail konusundaki Türkçe karakterler MIME ile kodlanmıyor.
+- `CatalogSeeder.cs`'in ilk açılışta yazdığı 30 örnek içerik event üretmez. Aramaya ve öneriye `seed-search-index.sh` ve `republish-catalog.sh` ile girer (README'de yazıyor).
+- Dolu arama sonuçları 5 dakika saklanır; aynı arama kısa süre önce yapıldıysa yeni içerik o listede geç görünür.
+
 **Kurallar**
 - Routing key, exchange ve queue adları değişmez. Yalnız body içindeki `eventType` Kural 3.3'e uyar. Outbox'taki `EventType` kolonu routing key olarak kullanılıyor, ona dokunma.
 - Envelope (Kural 3.4): `eventId`, `eventType`, `timestamp`, `source`, `correlationId`, `data`.
@@ -955,13 +986,13 @@ Bugün hiçbir catalog event'i tüketilemiyor: payload iki kez JSON'a çevriliyo
 **Sorun:** Search `id` okuyor (`services/search-service/internal/model/event.go:21`, `:70`), catalog `contentId` gönderiyor. Recommendation da `id` okuyor (`services/recommendation-service/internal/model/event.go:17`). Search her upsert'te dokümanın tamamını yeniden yazıyor (`services/search-service/internal/consumer/catalog_consumer.go:162-181`), oysa `content.updated` kısmi veri taşıyor.
 
 **Yapılacaklar**
-- [ ] `proto/events/catalog.content.created.json` ve `proto/events/catalog.content.updated.json` (yeni). `created` `data` alanları: `contentId, contentType, title, originalTitle, description, genres, tags, castNames, director, creator, releaseYear, maturityRating, thumbnailUrl, bannerUrl, durationSeconds`. `updated` `data` alanları: `contentId, contentType, updatedAt` ve isteğe bağlı `videoStatus, seasonCount, episodeCount, seasonNumber, episodeNumber, seriesId`.
-- [ ] Search ve recommendation `internal/model/event.go` dosyalarında JSON tag'i `id` → `contentId`. Boş `contentId` gelirse `Nack(false, false)`.
-- [ ] Search `catalog_consumer.go:151-159`: `created` ve `updated` ayrılır. `updated` için pointer alanlı `ContentUpdateData`; yalnız gelen alanlar ES partial update ile yazılır (upsert yok, 404 ise ack, trending meta'ya dokunma). `contentType == "episode"` ise yalnız ack; bölümün `videoStatus`'u dizi dokümanına yazılmaz.
-- [ ] Search `services/search-service/internal/elasticsearch/indexer.go`: `IndexDocument` yerine `_update` çağrısı: `upsert` tam doküman, `doc` ise `view_count` ve `video_status` olmadan (ikisinde `omitempty` yok, mevcut değeri ezer).
-- [ ] Aynı dosya `:197`: view count script'indeki `upsert`'ü kaldır (boş stub doküman üretiyor). Aynı PR'da 404'ü başarı say; yoksa `services/search-service/internal/consumer/watch_consumer.go:160-163` mesajı sonsuza kadar requeue eder.
-- [ ] `services/notification-service/internal/consumer/content_consumer.go:114`: beklenen değer `catalog.content.created`.
-- [ ] Her consumer kendi test helper'ını alır (Kural 2.1): çalışma klasöründen yukarı çıkıp `proto/events` klasörünü bulur.
+- [x] `proto/events/catalog.content.created.json` ve `proto/events/catalog.content.updated.json` (yeni). `created` `data` alanları: `contentId, contentType, title, originalTitle, description, genres, tags, castNames, director, creator, releaseYear, maturityRating, thumbnailUrl, bannerUrl, durationSeconds`. `updated` `data` alanları: `contentId, contentType, updatedAt` ve isteğe bağlı `videoStatus, seasonCount, episodeCount, seasonNumber, episodeNumber, seriesId`.
+- [x] Search ve recommendation `internal/model/event.go` dosyalarında JSON tag'i `id` → `contentId`. Boş `contentId` gelirse `Nack(false, false)`.
+- [x] Search `catalog_consumer.go:151-159`: `created` ve `updated` ayrılır. `updated` için pointer alanlı `ContentUpdateData`; yalnız gelen alanlar ES partial update ile yazılır (upsert yok, 404 ise ack, trending meta'ya dokunma). `contentType == "episode"` ise yalnız ack; bölümün `videoStatus`'u dizi dokümanına yazılmaz.
+- [x] Search `services/search-service/internal/elasticsearch/indexer.go`: `IndexDocument` yerine `_update` çağrısı: `upsert` tam doküman, `doc` ise `view_count` ve `video_status` olmadan (ikisinde `omitempty` yok, mevcut değeri ezer).
+- [x] Aynı dosya `:197`: view count script'indeki `upsert`'ü kaldır (boş stub doküman üretiyor). Aynı PR'da 404'ü başarı say; yoksa `services/search-service/internal/consumer/watch_consumer.go:160-163` mesajı sonsuza kadar requeue eder.
+- [x] `services/notification-service/internal/consumer/content_consumer.go:114`: beklenen değer `catalog.content.created`.
+- [x] Her consumer kendi test helper'ını alır (Kural 2.1): çalışma klasöründen yukarı çıkıp `proto/events` klasörünü bulur.
 
 ```go
 func sample(t *testing.T, name string) []byte {
@@ -987,11 +1018,11 @@ func sample(t *testing.T, name string) []byte {
 **Sorun:** `services/catalog-service/src/CatalogService.Infrastructure/Messaging/OutboxProcessor.cs:95-98` hazır JSON string'i veriyor, `services/catalog-service/src/CatalogService.Infrastructure/Messaging/RabbitMqPublisher.cs:45` onu tekrar serialize ediyor. Üç consumer da mesajı DLQ'ya atıyor.
 
 **Yapılacaklar**
-- [ ] `services/catalog-service/src/CatalogService.Application/Events/IEventPublisher.cs:5`: `PublishAsync(string routingKey, string payload, ...)`. `RabbitMqPublisher.cs:45-46` yalnız `Encoding.UTF8.GetBytes(payload)` yapar.
-- [ ] Payload içindeki `eventType`: `services/catalog-service/src/CatalogService.Application/Commands/CreateMovie/CreateMovieHandler.cs:53`, `services/catalog-service/src/CatalogService.Application/Commands/CreateSeries/CreateSeriesHandler.cs:47`, `services/catalog-service/src/CatalogService.Application/Commands/AddEpisode/AddEpisodeHandler.cs:54`, `services/catalog-service/src/CatalogService.Application/Commands/UpdateVideoStatus/UpdateVideoStatusHandler.cs:73`, `:149` → `catalog.content.*`. `OutboxMessage.EventType` aynen kalır.
-- [ ] `CreateMovieHandler.cs:57-66` ve `CreateSeriesHandler.cs:51-59`: 4.1'deki alanları ekle. Movie için `durationSeconds = DurationMinutes * 60`. Series aynı anahtarları gönderir: `director = Creator`, `tags = []`, `durationSeconds = 0`. `maturityRating` `.ToString()` ile yazılır (enum, yoksa sayı gider ve Go tarafı parse edemez).
-- [ ] `AddEpisodeHandler.cs:58-65`: `seasonCount` ve `episodeCount` ekle.
-- [ ] `services/catalog-service/Dockerfile:29-32`: test stage'i `proto/`'yu görmüyor. `COPY --from=proto events /proto/events` ekle; komut `docker build --build-context proto=../../proto --target test .` olur. Aynı yerdeki `|| true` test hatalarını gizliyor, onu da sil.
+- [x] `services/catalog-service/src/CatalogService.Application/Events/IEventPublisher.cs:5`: `PublishAsync(string routingKey, string payload, ...)`. `RabbitMqPublisher.cs:45-46` yalnız `Encoding.UTF8.GetBytes(payload)` yapar.
+- [x] Payload içindeki `eventType`: `services/catalog-service/src/CatalogService.Application/Commands/CreateMovie/CreateMovieHandler.cs:53`, `services/catalog-service/src/CatalogService.Application/Commands/CreateSeries/CreateSeriesHandler.cs:47`, `services/catalog-service/src/CatalogService.Application/Commands/AddEpisode/AddEpisodeHandler.cs:54`, `services/catalog-service/src/CatalogService.Application/Commands/UpdateVideoStatus/UpdateVideoStatusHandler.cs:73`, `:149` → `catalog.content.*`. `OutboxMessage.EventType` aynen kalır.
+- [x] `CreateMovieHandler.cs:57-66` ve `CreateSeriesHandler.cs:51-59`: 4.1'deki alanları ekle. Movie için `durationSeconds = DurationMinutes * 60`. Series aynı anahtarları gönderir: `director = Creator`, `tags = []`, `durationSeconds = 0`. `maturityRating` `.ToString()` ile yazılır (enum, yoksa sayı gider ve Go tarafı parse edemez).
+- [x] `AddEpisodeHandler.cs:58-65`: `seasonCount` ve `episodeCount` ekle.
+- [x] `services/catalog-service/Dockerfile:29-32`: test stage'i `proto/`'yu görmüyor. `COPY --from=proto events /proto/events` ekle; komut `docker build --build-context proto=../../proto --target test .` olur. Aynı yerdeki `|| true` test hatalarını gizliyor, onu da sil.
 
 **Test:** `services/catalog-service/tests/CatalogService.UnitTests/Messaging/CatalogEventContractTests.cs` (yeni): `CreateMovie_ValidCommand_PayloadMatchesSample`, `AddEpisode_ValidCommand_PayloadMatchesSample`. Mock `IOutboxRepository` ile payload yakalanır; alan adları ve JSON tipleri örnekle karşılaştırılır. Klasör `AppContext.BaseDirectory`'den yukarı çıkılarak bulunur. `OutboxProcessor_PendingMessage_PublishesPayloadUnchanged`.
 
@@ -1005,8 +1036,8 @@ func sample(t *testing.T, name string) []byte {
 
 **Yapılacaklar**
 - [ ] Search için `scripts/seed-search-index.sh` çalıştır. Script `_bulk index` kullandığı için `view_count` sıfırlanır (`:36`, `:51`); bunu script başına yorum olarak yaz.
-- [ ] `seed-search-index.sh:56-57`: series API'si `totalSeasons`/`totalEpisodes` döner, `seasonCount`/`episodeCount` değil. Düzelt.
-- [ ] `scripts/republish-catalog.sh` (yeni): catalog API'den film ve dizileri sayfalayarak okur, `catalog.content.created` envelope'u üretir. RabbitMQ management API ile default exchange üzerinden yalnız `recommendation.catalog` queue'suna yayınlar (notification spam olmasın).
+- [x] `seed-search-index.sh:56-57`: series API'si `totalSeasons`/`totalEpisodes` döner, `seasonCount`/`episodeCount` değil. Düzelt.
+- [x] `scripts/republish-catalog.sh` (yeni): catalog API'den film ve dizileri sayfalayarak okur, `catalog.content.created` envelope'u üretir. RabbitMQ management API ile default exchange üzerinden yalnız `recommendation.catalog` queue'suna yayınlar (notification spam olmasın).
 - [ ] `streamvault.dead-letters`: `x-death` header'ından kaynağı kontrol et. Catalog kaynaklı mesajları replay etme, purge et. Başka kaynaklı mesaj varsa önce incele.
 
 **Test:** `sh scripts/republish-catalog.sh`, ardından her catalog içeriğinin `content_features` satırı olmalı.
@@ -1040,10 +1071,10 @@ func sample(t *testing.T, name string) []byte {
 **Sorun:** Streaming `completionPercentage` gönderiyor (`services/streaming-service/internal/messaging/publisher.go:41`), recommendation `completionPct` okuyor (`services/recommendation-service/internal/model/event.go:32`). Her bitirme %0 `view` olarak yazılıyor.
 
 **Yapılacaklar**
-- [ ] `event.go:32` tag'i `completionPercentage` olur.
-- [ ] `services/streaming-service/internal/progress/watch_publisher.go:42` → `streaming.watch.completed`; `services/user-service/src/UserService.Application/Commands/RateContent/RateContentHandler.cs:43` → `user.content.rated`. Consumer'lar bu alana göre ayrım yapmıyor.
-- [ ] `proto/events/streaming.watch.completed.json`, `proto/events/user.content.rated.json` (yeni).
-- [ ] `services/recommendation-service/internal/repository/migrations/005_fix_watch_completion.sql` (yeni): eski satırlar düzeltilir. Streaming yalnız %90 ve üstünde yayınladığı için güvenlidir. `-- Up` / `-- Down` işaretleri zorunlu; `-- Up` yoksa servis açılmaz. Profiller sonraki etkileşimde veya batch'te yenilenir.
+- [x] `event.go:32` tag'i `completionPercentage` olur.
+- [x] `services/streaming-service/internal/progress/watch_publisher.go:42` → `streaming.watch.completed`; `services/user-service/src/UserService.Application/Commands/RateContent/RateContentHandler.cs:43` → `user.content.rated`. Consumer'lar bu alana göre ayrım yapmıyor.
+- [x] `proto/events/streaming.watch.completed.json`, `proto/events/user.content.rated.json` (yeni).
+- [x] `services/recommendation-service/internal/repository/migrations/005_fix_watch_completion.sql` (yeni): eski satırlar düzeltilir. Streaming yalnız %90 ve üstünde yayınladığı için güvenlidir. `-- Up` / `-- Down` işaretleri zorunlu; `-- Up` yoksa servis açılmaz. Profiller sonraki etkileşimde veya batch'te yenilenir.
 
 ```sql
 -- Up
@@ -1064,9 +1095,9 @@ WHERE interaction_type = 'view' AND completion_pct = 0 AND rating IS NULL;
 **Sorun:** Subscription event'leri envelope'suz PascalCase record (`services/notification-service/internal/model/event.go:26-56`, `services/subscription-service/src/SubscriptionService.Application/Sagas/SubscriptionSaga.cs:305`). Kural 3.4'e uymuyor.
 
 **Yapılacaklar**
-- [ ] `proto/events/subscription.{subscription.created,subscription.cancelled,plan.changed}.json` (yeni, `data` alanları camelCase).
-- [ ] `services/user-service/src/UserService.Infrastructure/Messaging/SubscriptionSyncConsumer.cs:126-159`: body'de `data` varsa onu, yoksa kökü deserialize et (case-insensitive zaten açık).
-- [ ] `services/notification-service/internal/consumer/subscription_consumer.go:118`, `:152`, `:178`: aynı ikili okuma. Go tag'leri camelCase olur; `encoding/json` eşleşmesi büyük/küçük harfe duyarsız olduğundan eski mesaj da okunur.
+- [x] `proto/events/subscription.{subscription.created,subscription.cancelled,plan.changed}.json` (yeni, `data` alanları camelCase).
+- [x] `services/user-service/src/UserService.Infrastructure/Messaging/SubscriptionSyncConsumer.cs:126-159`: body'de `data` varsa onu, yoksa kökü deserialize et (case-insensitive zaten açık).
+- [x] `services/notification-service/internal/consumer/subscription_consumer.go:118`, `:152`, `:178`: aynı ikili okuma. Go tag'leri camelCase olur; `encoding/json` eşleşmesi büyük/küçük harfe duyarsız olduğundan eski mesaj da okunur.
 
 **Test:** `HandleMessage_EnvelopePayload_UpdatesTier`, `HandleMessage_LegacyFlatPayload_UpdatesTier` (`services/user-service/tests/UserService.UnitTests/Messaging/SubscriptionSyncConsumerTests.cs`, yeni; bunun için `HandleMessageAsync` (`:121`) `internal` olur ve Infrastructure projesine `InternalsVisibleTo` eklenir); `TestSubscriptionData_Sample_Decodes`.
 
@@ -1079,8 +1110,8 @@ WHERE interaction_type = 'view' AND completion_pct = 0 AND rating IS NULL;
 **Sorun:** Payload'lar düz record: `services/subscription-service/src/SubscriptionService.Application/Sagas/SubscriptionSaga.cs:305-325`, `services/subscription-service/src/SubscriptionService.Application/Sagas/ChangePlanSaga.cs:276-300`, `services/subscription-service/src/SubscriptionService.Application/Commands/CancelSubscription/CancelSubscriptionHandler.cs:58-63`. Renewal'da `correlationId` yok (`services/subscription-service/src/SubscriptionService.Api/BackgroundServices/SubscriptionRenewalService.cs:162-176`).
 
 **Yapılacaklar**
-- [ ] `SubscriptionService.Application` içine küçük bir `EventEnvelope` helper (yeni, camelCase serialize). Yukarıdaki yerler ve renewal bunu kullanır.
-- [ ] Outbox'ta bekleyen eski mesajlar 4.6 sayesinde okunur; temizlik gerekmez.
+- [x] `SubscriptionService.Application` içine küçük bir `EventEnvelope` helper (yeni, camelCase serialize). Yukarıdaki yerler ve renewal bunu kullanır.
+- [x] Outbox'ta bekleyen eski mesajlar 4.6 sayesinde okunur; temizlik gerekmez.
 
 **Test:** `CreateSubscription_Success_OutboxPayloadMatchesSample`, `ChangePlan_Success_OutboxPayloadMatchesSample`.
 
@@ -1093,14 +1124,14 @@ WHERE interaction_type = 'view' AND completion_pct = 0 AND rating IS NULL;
 **Sorun:** İptal status'u hemen `Cancelled` yapıyor (`services/subscription-service/src/SubscriptionService.Application/Commands/CancelSubscription/CancelSubscriptionHandler.cs:46-48`), user-service tier'ı hemen `Free` yapıyor (`services/user-service/src/UserService.Infrastructure/Messaging/SubscriptionSyncConsumer.cs:139-148`). Renewal yalnız `Active` satırları seçiyor (`services/subscription-service/src/SubscriptionService.Infrastructure/Persistence/Repositories/SubscriptionRepository.cs:105`). Süre bitimi event yayınlamıyor (`services/subscription-service/src/SubscriptionService.Api/BackgroundServices/SubscriptionRenewalService.cs:102-107`).
 
 **Yapılacaklar**
-- [ ] İptal: status `Active` kalır, yalnız `CancelledAt` ve `AutoRenew=false`. İkinci iptal (`CancelSubscriptionHandler.cs:42`) ve iptal sonrası plan değişikliği (`services/subscription-service/src/SubscriptionService.Application/Sagas/ChangePlanSaga.cs:162`) `CancelledAt != null` ile reddedilir. Mevcut renewal sorgusu satırı dönem sonunda seçer. Dönem bitene kadar yeniden abone olunamaz.
-- [ ] `SubscriptionRepository.cs:142-159` (`ExpireSubscriptionsAsync`): `ExecuteUpdateAsync` yerine tracked update. `SubscriptionRenewalService.cs:102-125`: her expire için `subscription.expired` outbox kaydı ekle ve `SaveChanges`'i `renewals` bloğunun dışına al; yoksa yalnız expire içeren batch kaydedilmez.
-- [ ] `SubscriptionSyncConsumer.cs`: `subscription.cancelled` artık tier değiştirmez; `subscription.expired` `Free` yapar. Notification'a `subscription.expired` case'i eklenir (bilinmeyen key bugün DLQ'ya gidiyor).
-- [ ] `infrastructure/rabbitmq/definitions.json`: `user.subscription-sync` ve `notification.subscription` için `subscription.expired` binding'i. Consumer kodu ile aynı PR'da. Yerelde binding'i yüklemek için `docker compose up rabbitmq-init`.
-- [ ] `services/subscription-service/src/SubscriptionService.Application/Queries/GetInvoices/GetInvoicesQuery.cs:25-33`: faturalar aktif aboneliğe göre değil kullanıcıya göre listelenir (`IInvoiceRepository` yeni metot). Süre bitince 404 dönmez.
-- [ ] `web/src/components/subscription/subscription-status.tsx:45`: `isCancelled` `cancelledAt != null` olur.
-- [ ] Eski veri (EF migration): `status='Cancelled'`, `cancelled_at IS NOT NULL`, `period_end > now()` satırları `Active` olur. Kullanıcı başına yalnız en yenisi; başka `Active` veya `PendingPayment` satırı olan kullanıcı atlanır (3.8'in unique index'i). Bu kullanıcıların tier'ı user-service DB'sinde hâlâ `Free`; yerel veride elle geri verilir.
-- [ ] `proto/events/subscription.subscription.expired.json` (yeni).
+- [x] İptal: status `Active` kalır, yalnız `CancelledAt` ve `AutoRenew=false`. İkinci iptal (`CancelSubscriptionHandler.cs:42`) ve iptal sonrası plan değişikliği (`services/subscription-service/src/SubscriptionService.Application/Sagas/ChangePlanSaga.cs:162`) `CancelledAt != null` ile reddedilir. Mevcut renewal sorgusu satırı dönem sonunda seçer. Dönem bitene kadar yeniden abone olunamaz.
+- [x] `SubscriptionRepository.cs:142-159` (`ExpireSubscriptionsAsync`): `ExecuteUpdateAsync` yerine tracked update. `SubscriptionRenewalService.cs:102-125`: her expire için `subscription.expired` outbox kaydı ekle ve `SaveChanges`'i `renewals` bloğunun dışına al; yoksa yalnız expire içeren batch kaydedilmez.
+- [x] `SubscriptionSyncConsumer.cs`: `subscription.cancelled` artık tier değiştirmez; `subscription.expired` `Free` yapar. Notification'a `subscription.expired` case'i eklenir (bilinmeyen key bugün DLQ'ya gidiyor).
+- [x] `infrastructure/rabbitmq/definitions.json`: `user.subscription-sync` ve `notification.subscription` için `subscription.expired` binding'i. Consumer kodu ile aynı PR'da. Yerelde binding'i yüklemek için `docker compose up rabbitmq-init`.
+- [x] `services/subscription-service/src/SubscriptionService.Application/Queries/GetInvoices/GetInvoicesQuery.cs:25-33`: faturalar aktif aboneliğe göre değil kullanıcıya göre listelenir (`IInvoiceRepository` yeni metot). Süre bitince 404 dönmez.
+- [x] `web/src/components/subscription/subscription-status.tsx:45`: `isCancelled` `cancelledAt != null` olur.
+- [x] Eski veri (EF migration): `status='Cancelled'`, `cancelled_at IS NOT NULL`, `period_end > now()` satırları `Active` olur. Kullanıcı başına yalnız en yenisi; başka `Active` veya `PendingPayment` satırı olan kullanıcı atlanır (3.8'in unique index'i). Bu kullanıcıların tier'ı user-service DB'sinde hâlâ `Free`; yerel veride elle geri verilir.
+- [x] `proto/events/subscription.subscription.expired.json` (yeni).
 
 **Test:** `CancelSubscription_Active_KeepsStatusActive`, `ProcessExpired_CancelledAtPeriodEnd_PublishesExpired`, `HandleMessage_Cancelled_KeepsTier`, `GetInvoices_AfterExpiry_ReturnsInvoices`. Kırılanlar güncellenir: `services/subscription-service/tests/SubscriptionService.UnitTests/Commands/CancelSubscriptionHandlerTests.cs:51`, `services/subscription-service/tests/SubscriptionService.UnitTests/Integration/CriticalWriteFlowIntegrationTests.cs:270-272` ve aynı dosyadaki sahte `IInvoiceRepository` (yeni metot), `scripts/test-subscription.sh:438-442`, `:470-473` (`Cancelled` yerine `Active`).
 
@@ -1113,9 +1144,9 @@ WHERE interaction_type = 'view' AND completion_pct = 0 AND rating IS NULL;
 **Sorun:** Encoding sonucu `event_id` gibi düz alanlarla geliyor (`services/encoding-service/src/messaging/models.rs:20-39`). Notification `"admin"` adlı olmayan bir kullanıcıya yazıyor (`services/notification-service/internal/consumer/encoding_consumer.go:138`, `:167`).
 
 **Yapılacaklar**
-- [ ] `proto/events/encoding.job.completed.json`, `proto/events/encoding.job.failed.json` (yeni): camelCase envelope; `data` içinde bugünkü snake_case alanlar + `requested_by`.
-- [ ] Üç consumer ikili okuma yapar (`data` varsa envelope, yoksa düz): catalog `services/catalog-service/src/CatalogService.Infrastructure/Messaging/EncodingResultConsumer.cs:85` (`EncodingResultMessage` düz kalır, mevcut testler bozulmaz), streaming `services/streaming-service/internal/messaging/consumer.go:189-222` (Redis'e yine düz struct yazılır), notification `encoding_consumer.go:100-105`. İki Go struct'ına `requested_by` eklenir.
-- [ ] `encoding_consumer.go`: `UserID = requested_by`; boşsa bildirimi atla. `:173`'teki `email` kanalı kalır; adresini 4.11 çözer.
+- [x] `proto/events/encoding.job.completed.json`, `proto/events/encoding.job.failed.json` (yeni): camelCase envelope; `data` içinde bugünkü snake_case alanlar + `requested_by`.
+- [x] Üç consumer ikili okuma yapar (`data` varsa envelope, yoksa düz): catalog `services/catalog-service/src/CatalogService.Infrastructure/Messaging/EncodingResultConsumer.cs:85` (`EncodingResultMessage` düz kalır, mevcut testler bozulmaz), streaming `services/streaming-service/internal/messaging/consumer.go:189-222` (Redis'e yine düz struct yazılır), notification `encoding_consumer.go:100-105`. İki Go struct'ına `requested_by` eklenir.
+- [x] `encoding_consumer.go`: `UserID = requested_by`; boşsa bildirimi atla. `:173`'teki `email` kanalı kalır; adresini 4.11 çözer.
 
 **Test:** her consumer için `..._EnvelopeSample_Decodes` ve `..._LegacyFlat_Decodes`.
 
@@ -1128,8 +1159,8 @@ WHERE interaction_type = 'view' AND completion_pct = 0 AND rating IS NULL;
 **Sorun:** `requested_by` iş mesajında geliyor (`services/streaming-service/internal/messaging/publisher.go:25`) ama sonuca konmuyor.
 
 **Yapılacaklar**
-- [ ] `services/encoding-service/src/messaging/models.rs:20-39`: struct düz kalır, `#[serde(default)] requested_by: String` eklenir. `services/encoding-service/src/pipeline/orchestrator.rs:158` ve `:193` bunu `job.requested_by.clone()` ile doldurur. Test'lerdeki struct literal'ları da güncellenir (`models.rs`, `services/encoding-service/src/messaging/publisher.rs:198`).
-- [ ] `messaging/publisher.rs:67`: struct yerine envelope serialize edilir (`serde_json::json!` ile; `eventId`, `eventType`, `timestamp`, `source`, `correlationId`, kalanlar `data`).
+- [x] `services/encoding-service/src/messaging/models.rs:20-39`: struct düz kalır, `#[serde(default)] requested_by: String` eklenir. `services/encoding-service/src/pipeline/orchestrator.rs:158` ve `:193` bunu `job.requested_by.clone()` ile doldurur. Test'lerdeki struct literal'ları da güncellenir (`models.rs`, `services/encoding-service/src/messaging/publisher.rs:198`).
+- [x] `messaging/publisher.rs:67`: struct yerine envelope serialize edilir (`serde_json::json!` ile; `eventId`, `eventType`, `timestamp`, `source`, `correlationId`, kalanlar `data`).
 
 **Test:** `publisher.rs` içinde `encoding_result_completed_matches_sample`. Örnek dosya `CARGO_MANIFEST_DIR`'den yukarı çıkılarak runtime'da okunur. Sabit `/../../proto` yolu Docker test stage'inde çalışmaz (manifest `/build`, proto `/build/proto`). `cargo test`.
 
@@ -1142,15 +1173,15 @@ WHERE interaction_type = 'view' AND completion_pct = 0 AND rating IS NULL;
 **Sorun:** Adres `userId + "@streamvault.com"` diye uyduruluyor (`services/notification-service/internal/dispatcher/dispatcher.go:81`). Oysa `proto/user/v1/user.proto:8-24` içindeki `GetUser` e-posta döndürüyor; sunucusu da çağıranı da yazılmamış. Kural 3.4 ek bilginin kaynak servise gRPC ile sorulmasını istiyor. Böylece event'lere ve JWT'ye kişisel veri girmez, repodaki gRPC de ilk gerçek kullanıcısını bulur.
 
 **Yapılacaklar** (önce user-service, sonra notification; iki PR olabilir)
-- [ ] `services/user-service/src/UserService.Api/UserService.Api.csproj`: `Grpc.AspNetCore` paketi (sebebi bu çağrı) ve `<Protobuf Include="..\..\..\..\proto\user\v1\user.proto" ProtoRoot="..\..\..\..\proto" GrpcServices="Server" />`.
-- [ ] `services/user-service/src/UserService.Api/Grpc/UserGrpcService.cs` (yeni): yalnızca `GetUser`. `IUserRepository.GetSummaryByIdAsync` kullanır; kayıt yoksa `NotFound`, geçersiz GUID `InvalidArgument`. `ValidateToken` uygulanmaz (Kural 8.2). `services/user-service/src/UserService.Api/Program.cs`: `AddGrpc()` ve `MapGrpcService<UserGrpcService>()`.
-- [ ] `services/user-service/src/UserService.Api/appsettings.json`: `Kestrel:Endpoints:Http:Url` = `http://localhost:8080`, `Kestrel:Endpoints:Grpc` = `http://localhost:50056`, `Protocols: Http2`. Bu bölüm `ASPNETCORE_URLS`'i ezer; compose'da ve `scripts/run-local.sh`'te user-service için o satırı kaldır.
-- [ ] `services/user-service/Dockerfile:17`: `COPY src/ .` öncesine `COPY --from=proto . /proto`. Göreli yol container'da `/proto`'ya denk gelir. `services/user-service/Makefile:52`: `--build-context proto=../../proto`.
-- [ ] `docker-compose.yml` user-service: aşağıdaki build ve Kestrel ayarları. gRPC portu host'a açılmaz.
-- [ ] `scripts/generate-proto.sh`: `notification-service` için `user/v1/user.proto` bloğu (search bloğunun kopyası, `:63-86`). `services/notification-service/go.mod:76-77`: `grpc` ve `protobuf` doğrudan bağımlılık olur.
-- [ ] `services/notification-service/internal/userclient/client.go` (yeni): `Email(ctx, userID) (string, error)`, 2 saniye timeout. `services/notification-service/config.yaml`: `user_service.grpc_addr: localhost:50056`; compose: `NOTIFICATION_USER_SERVICE_GRPC_ADDR: user-service:50056`.
-- [ ] `dispatcher.go:81`: adresi küçük bir `EmailResolver` interface'i üzerinden al. Çağrıyı yalnızca kanal açık ve `EmailHTMLBody` doluysa yap. `NotFound` ise `skipped`, diğer hatada `failed`; in-app bildirim her durumda gider.
-- [ ] `services/notification-service/internal/dispatcher/email.go`: log'lardan `to` alanını ve hata metnindeki adresi çıkar (Kural 6.3).
+- [x] `services/user-service/src/UserService.Api/UserService.Api.csproj`: `Grpc.AspNetCore` paketi (sebebi bu çağrı) ve `<Protobuf Include="..\..\..\..\proto\user\v1\user.proto" ProtoRoot="..\..\..\..\proto" GrpcServices="Server" />`.
+- [x] `services/user-service/src/UserService.Api/Grpc/UserGrpcService.cs` (yeni): yalnızca `GetUser`. `IUserRepository.GetSummaryByIdAsync` kullanır; kayıt yoksa `NotFound`, geçersiz GUID `InvalidArgument`. `ValidateToken` uygulanmaz (Kural 8.2). `services/user-service/src/UserService.Api/Program.cs`: `AddGrpc()` ve `MapGrpcService<UserGrpcService>()`.
+- [x] `services/user-service/src/UserService.Api/appsettings.json`: `Kestrel:Endpoints:Http:Url` = `http://localhost:8080`, `Kestrel:Endpoints:Grpc` = `http://localhost:50056`, `Protocols: Http2`. Bu bölüm `ASPNETCORE_URLS`'i ezer; compose'da ve `scripts/run-local.sh`'te user-service için o satırı kaldır.
+- [x] `services/user-service/Dockerfile:17`: `COPY src/ .` öncesine `COPY --from=proto . /proto`. Göreli yol container'da `/proto`'ya denk gelir. `services/user-service/Makefile:52`: `--build-context proto=../../proto`.
+- [x] `docker-compose.yml` user-service: aşağıdaki build ve Kestrel ayarları. gRPC portu host'a açılmaz.
+- [x] `scripts/generate-proto.sh`: `notification-service` için `user/v1/user.proto` bloğu (search bloğunun kopyası, `:63-86`). `services/notification-service/go.mod:76-77`: `grpc` ve `protobuf` doğrudan bağımlılık olur.
+- [x] `services/notification-service/internal/userclient/client.go` (yeni): `Email(ctx, userID) (string, error)`, 2 saniye timeout. `services/notification-service/config.yaml`: `user_service.grpc_addr: localhost:50056`; compose: `NOTIFICATION_USER_SERVICE_GRPC_ADDR: user-service:50056`.
+- [x] `dispatcher.go:81`: adresi küçük bir `EmailResolver` interface'i üzerinden al. Çağrıyı yalnızca kanal açık ve `EmailHTMLBody` doluysa yap. `NotFound` ise `skipped`, diğer hatada `failed`; in-app bildirim her durumda gider.
+- [x] `services/notification-service/internal/dispatcher/email.go`: log'lardan `to` alanını ve hata metnindeki adresi çıkar (Kural 6.3).
 
 ```yaml
   user-service:
