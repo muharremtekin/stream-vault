@@ -1531,6 +1531,8 @@ streamvault-thumbnails/
     └── thumb_300x170.jpg
 ```
 
+A new upload for the same content replaces these files. Encoded files that only the earlier video had are deleted.
+
 ## Subscription Tiers
 
 | Tier | Max Streaming Quality | Concurrent Streams | Price (TRY/month) |

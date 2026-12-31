@@ -301,6 +301,9 @@ mod tests {
         async fn upload_bytes(&self, _: &str, _: &str, _: Bytes, _: &str) -> Result<()> {
             Ok(())
         }
+        async fn list(&self, _: &str, _: &str) -> Result<Vec<String>> {
+            Ok(vec![])
+        }
         async fn delete(&self, _: &str, _: &str) -> Result<()> {
             Ok(())
         }

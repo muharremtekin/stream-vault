@@ -34,6 +34,9 @@ pub trait StorageClient: Send + Sync {
         content_type: &str,
     ) -> Result<()>;
 
+    /// List the keys of all objects whose key starts with the prefix.
+    async fn list(&self, bucket: &str, prefix: &str) -> Result<Vec<String>>;
+
     /// Delete an object from a bucket.
     async fn delete(&self, bucket: &str, key: &str) -> Result<()>;
 

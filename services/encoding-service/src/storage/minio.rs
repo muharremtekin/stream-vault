@@ -123,6 +123,25 @@ impl StorageClient for MinIOClient {
         Ok(())
     }
 
+    async fn list(&self, bucket: &str, prefix: &str) -> Result<Vec<String>> {
+        // One answer holds at most 1000 keys
+        let mut pages = self
+            .client
+            .list_objects_v2()
+            .bucket(bucket)
+            .prefix(prefix)
+            .into_paginator()
+            .send();
+
+        let mut keys = Vec::new();
+        while let Some(page) = pages.next().await {
+            let page = page
+                .map_err(|e| EncodingError::Storage(format!("list {}/{}: {}", bucket, prefix, e)))?;
+            keys.extend(page.contents().iter().filter_map(|o| o.key().map(String::from)));
+        }
+        Ok(keys)
+    }
+
     async fn delete(&self, bucket: &str, key: &str) -> Result<()> {
         self.client
             .delete_object()
@@ -179,6 +198,9 @@ impl StorageClient for StubStorageClient {
     }
     async fn upload_bytes(&self, _: &str, _: &str, _: Bytes, _: &str) -> Result<()> {
         Ok(())
+    }
+    async fn list(&self, _: &str, _: &str) -> Result<Vec<String>> {
+        Ok(vec![])
     }
     async fn delete(&self, _: &str, _: &str) -> Result<()> {
         Ok(())
