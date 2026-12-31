@@ -32,6 +32,7 @@ pub struct EncodingResult {
     pub status: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outputs: Vec<EncodingOutput>,
+    /// Length of the video, 0 when the job failed
     pub duration_seconds: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_message: Option<String>,

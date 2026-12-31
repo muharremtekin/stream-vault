@@ -110,12 +110,12 @@ Docker denemesinde çıkanlar:
 - [x] `docker-compose.yml`: `minio/minio` ve `minio/mc` Docker Hub'dan ve Quay'den silinmiş. Yerlerine `pgsty/silo` ve `pgsty/mc` (`RELEASE.2026-12-16T00-00-00Z`) kondu; ayarlar, `init-buckets.sh` ve healthcheck değişmedi. Yükleme, encode ve gateway üzerinden segment indirme denendi.
 - [x] `services/subscription-service/src/SubscriptionService.Infrastructure/Persistence/Repositories/InvoiceRepository.cs:71`: `nextval` sorgusunda `AS "Value"` eksikti, her abonelik isteği 422 dönüyordu.
 - [x] Bu sorguya gerçek Postgres kullanan bir test yaz; birim testleri ilişkisel olmayan sağlayıcıyla çalıştığı için hatayı görmedi (2.1 ile birlikte).
-- [ ] `services/encoding-service/config.toml:50` ve `src/config.rs:76`: `telemetry.insecure` okunuyor ama hiçbir yerde kullanılmıyor, sil.
+- [x] `services/encoding-service/config.toml:50` ve `src/config.rs:76`: `telemetry.insecure` okunuyor ama hiçbir yerde kullanılmıyor, sil.
 - [x] `scripts/upload-test-video.sh`: S3 düz kullanıcı/şifre kabul etmiyordu (400), istekler artık imzalı. Eşleşme bulunmayınca script yarıda kesilmiyor. 20/20 geçti.
 - [x] `scripts/test-streaming.sh`: `login_as` token'ı bozuyor ve başarısız girişi saymıyordu; hazır film yanlış alanda (`status`) aranıyordu; variant ve segment adımları atlanıyordu. 23/23 geçti.
 - [x] `scripts/test-search.sh:81`: aynı `login_as` hatası burada da vardı, 3.5 ile düzeldi.
 - [x] Yüklenen videonun katalog durumu `NotUploaded` kalıyordu, 4.4'te düzeldi.
-- [ ] `docker-compose.yml` elasticsearch healthcheck'i cluster `red` iken de geçiyor. `search-service` bu yüzden açılışta bir kez çöküp yeniden başladı. `_cluster/health?wait_for_status=yellow&timeout=3s` kullan.
+- [x] `docker-compose.yml` elasticsearch healthcheck'i cluster `red` iken de geçiyor. `search-service` bu yüzden açılışta bir kez çöküp yeniden başladı. `_cluster/health?wait_for_status=yellow&timeout=3s` kullan. Ayrı bir Elasticsearch bilerek `red` yapılarak denendi: eski komut geçti, yenisi 3 saniyede hata verdi.
 
 ### 1.1 Compose dosyaları ve `.env.example`
 
@@ -443,8 +443,9 @@ Bu aşamada bulunan ve düzeltilen:
 
 Bulunan ve açık kalan:
 
-- [ ] Aynı içeriğe daha düşük çözünürlüklü bir video yeniden yüklenince eski kalite klasörleri MinIO'da kalıyor (`services/encoding-service/src/pipeline/uploader.rs`). Manifest klasörleri listelediği için oynatıcıya eski ve yeni video birlikte sunuluyor.
-- [ ] `services/streaming-service/internal/handler/info.go`: `durationSeconds` videonun süresini değil, encode'un kaç saniye sürdüğünü dönüyor. Web bu alanı göstermiyor.
+- [x] Aynı içeriğe daha düşük çözünürlüklü bir video yeniden yüklenince eski kalite klasörleri MinIO'da kalıyor (`services/encoding-service/src/pipeline/uploader.rs`). Manifest klasörleri listelediği için oynatıcıya eski ve yeni video birlikte sunuluyor. Yükleme bitince eski dosyalar siliniyor. Yüklemeler sırayla yapılıyor, yoksa aynı içeriğin iki işi birbirinin dosyalarını silerdi. Tarayıcı eski parçaları 24 saat sakladığı için `segment.go` artık `Cache-Control: no-cache` gönderiyor.
+- [x] `services/streaming-service/internal/handler/info.go`: `durationSeconds` videonun süresini değil, encode'un kaç saniye sürdüğünü dönüyor. Web bu alanı göstermiyor. Değeri `encoding-service` yanlış gönderiyordu, orada düzeldi; katalogdaki süre de artık doğru. Önceden yüklenmiş videolarda eski değer, video yeniden yüklenene kadar kalır.
+- [ ] Aynı içeriğe iki video peş peşe yüklenirse son yüklenen değil, encode'u son biten kalır. Uzun ve yanlış bir filmin ardından doğru ve kısa olanı yüklenirse sonunda yanlış film yayında olur. Yeniden yüklemek düzeltir; `ENCODING_MAX_CONCURRENT_JOBS=1` önler, ama kısa video uzun filmin bitmesini bekler.
 
 ### 2.1 user-service entegrasyon testlerini düzelt
 

@@ -55,4 +55,3 @@ format = "json"
 enabled = false
 endpoint = "http://localhost:4318"
 service_name = "encoding-service"
-insecure = true
