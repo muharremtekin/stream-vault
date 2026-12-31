@@ -109,7 +109,7 @@ Docker denemesinde çıkanlar:
 
 - [x] `docker-compose.yml`: `minio/minio` ve `minio/mc` Docker Hub'dan ve Quay'den silinmiş. Yerlerine `pgsty/silo` ve `pgsty/mc` (`RELEASE.2026-12-16T00-00-00Z`) kondu; ayarlar, `init-buckets.sh` ve healthcheck değişmedi. Yükleme, encode ve gateway üzerinden segment indirme denendi.
 - [x] `services/subscription-service/src/SubscriptionService.Infrastructure/Persistence/Repositories/InvoiceRepository.cs:71`: `nextval` sorgusunda `AS "Value"` eksikti, her abonelik isteği 422 dönüyordu.
-- [ ] Bu sorguya gerçek Postgres kullanan bir test yaz; birim testleri ilişkisel olmayan sağlayıcıyla çalıştığı için hatayı görmedi (2.1 ile birlikte).
+- [x] Bu sorguya gerçek Postgres kullanan bir test yaz; birim testleri ilişkisel olmayan sağlayıcıyla çalıştığı için hatayı görmedi (2.1 ile birlikte).
 - [ ] `services/encoding-service/config.toml:50` ve `src/config.rs:76`: `telemetry.insecure` okunuyor ama hiçbir yerde kullanılmıyor, sil.
 - [x] `scripts/upload-test-video.sh`: S3 düz kullanıcı/şifre kabul etmiyordu (400), istekler artık imzalı. Eşleşme bulunmayınca script yarıda kesilmiyor. 20/20 geçti.
 - [x] `scripts/test-streaming.sh`: `login_as` token'ı bozuyor ve başarısız girişi saymıyordu; hazır film yanlış alanda (`status`) aranıyordu; variant ve segment adımları atlanıyordu. 23/23 geçti.
@@ -453,14 +453,22 @@ Bulunan ve açık kalan:
 **Sorun:** 7 testin 7'si 500 alıyor, çünkü `Jwt:Secret` boş (`services/user-service/src/UserService.Api/appsettings.json:14`, IDX10703). Factory secret vermiyor (`services/user-service/tests/UserService.IntegrationTests/CustomWebApplicationFactory.cs:11-48`). Testler gerçek RabbitMQ'ya bağlanan servisleri de ayakta bırakıyor (Kural 9.2).
 
 **Yapılacaklar**
-- [ ] `CustomWebApplicationFactory.cs:11`: `builder.UseSetting("Jwt:Secret", ...)` ile en az 32 byte'lık test değeri ver. `ConfigureAppConfiguration` yetmez: `services/user-service/src/UserService.Api/Program.cs:128` secret'ı host kurulmadan okuyor.
-- [ ] Aynı dosya: `IRabbitMqPublisher` yerine no-op fake koy. `SubscriptionSyncConsumer` kaydını `ImplementationType` ile bulup sil. Tüm `IHostedService` kayıtlarını silme; web host da öyle kayıtlı.
-- [ ] 1.5'in zorunlu kıldığı ayarları (`RabbitMQ:ConnectionString`, `Jwt:*`) da aynı yerde ver.
-- [ ] 3.3 ve 3.4'ün HTTP testlerini burada yaz: `services/user-service/tests/UserService.IntegrationTests/ProfileControllerTests.cs` (yeni), `services/user-service/tests/UserService.IntegrationTests/WatchlistControllerTests.cs` (yeni) ve `services/user-service/tests/UserService.IntegrationTests/AuthControllerTests.cs:91-105`. Test adları o görevlerde yazılı.
+- [x] `CustomWebApplicationFactory.cs:11`: `builder.UseSetting("Jwt:Secret", ...)` ile en az 32 byte'lık test değeri ver. `ConfigureAppConfiguration` yetmez: `services/user-service/src/UserService.Api/Program.cs:128` secret'ı host kurulmadan okuyor.
+- [x] Aynı dosya: `IRabbitMqPublisher` yerine no-op fake koy. `SubscriptionSyncConsumer` kaydını `ImplementationType` ile bulup sil. Tüm `IHostedService` kayıtlarını silme; web host da öyle kayıtlı.
+- [x] 1.5'in zorunlu kıldığı ayarları (`RabbitMQ:ConnectionString`, `Jwt:*`) da aynı yerde ver.
+- [x] 3.3 ve 3.4'ün HTTP testlerini burada yaz: `services/user-service/tests/UserService.IntegrationTests/ProfileControllerTests.cs` (yeni), `services/user-service/tests/UserService.IntegrationTests/WatchlistControllerTests.cs` (yeni) ve `services/user-service/tests/UserService.IntegrationTests/AuthControllerTests.cs:91-105`. Test adları o görevlerde yazılı.
 
 **Test:** `dotnet test services/user-service/UserService.sln`, ortam değişkeni vermeden.
 
 **Kabul:** Eski 7 test ve yeni HTTP testleri geçer. `Jwt__Secret` tanımlı olmasa da geçer.
+
+**Yapılırken değişenler**
+- Sonuç 12/12: eski 7 test ve 5 yeni HTTP testi.
+- Fabrika yalnızca `Jwt:Secret` veriyor. Diğer zorunlu ayarlar (`Jwt:Issuer`, `Jwt:Audience`, `RabbitMQ:ConnectionString`) `appsettings.json`'da zaten var.
+- Testlerin RabbitMQ'ya bağlanmadığı, bağlantı sayan sahte bir sunucuyla denendi: eski fabrika 1 bağlantı, yenisi 0.
+- Yeni testlerin koruduğu beş davranış bir kopyada birlikte bozuldu; beş yeni testin beşi de hata verdi.
+- Başarılı silme burada denenmiyor: `ExecuteDeleteAsync` EF InMemory'de çalışmıyor.
+- Fatura numarası sorgusunun gerçek Postgres testi (1. bölümün başındaki madde) Testcontainers ile yazıldı: `services/subscription-service/tests/SubscriptionService.UnitTests/Integration/InvoiceRepositoryPostgresTests.cs`. Migration'ları da boş bir Postgres'te çalıştırıyor. Bu test projesi artık açık bir Docker istiyor.
 
 ### 2.2 GitHub Actions CI
 
@@ -469,8 +477,8 @@ Bulunan ve açık kalan:
 **Sorun:** `.github/workflows` boş ve git'te yok. Kırık testler bu yüzden fark edilmedi.
 
 **Yapılacaklar**
-- [ ] `.github/workflows/ci.yml` (yeni), aşağıdaki içerikle.
-- [ ] Rust testleri hiç çalıştırılmadı. İlk koşuda kırılan olursa aynı PR'da düzelt.
+- [x] `.github/workflows/ci.yml` (yeni), aşağıdaki içerikle.
+- [x] Rust testleri hiç çalıştırılmadı. İlk koşuda kırılan olursa aynı PR'da düzelt.
 
 ```yaml
 name: ci
@@ -545,6 +553,16 @@ jobs:
 **Test:** PR açınca tüm job'lar koşar.
 
 **Kabul:** Her adım yeşil. `.env.example`'da eksik bir zorunlu değişken (1.1, `${VAR:?}`) compose job'ını kırar.
+
+**Yapılırken değişenler**
+- Action sürümleri güncellendi: `checkout@v7`, `setup-go@v7`, `setup-dotnet@v6`, `setup-node@v7`.
+- `libprotobuf-dev` açıkça kuruluyor. `timestamp.proto` bu pakette; Ubuntu onu `protobuf-compiler` için yalnızca öneriyor.
+- Rust job'ı bir Redis container'ı açıp `--include-ignored` ile çalışıyor. Yoksa Redis isteyen 14 test CI'da hiç koşmazdı.
+- Redis isteyen iki Rust testi aynı iş kimliğini kullanıyordu ve paralel çalışınca birbirini bozabiliyordu. Servisin küçültülmüş bir kopyasında 1000 koşuda 1-6 hata çıktı; servisin kendisinde 600 koşuda görülmedi. Birine ayrı kimlik verildi.
+- `global.json` (yeni) .NET SDK 10'u seçiyor. GitHub'ın makinesinde SDK 11 de kurulu ve bu dosya olmadan `dotnet` onu kullanır.
+- `Cargo.lock`'a eksik 6 paket (`redis` ve bağımlılıkları) eklendi, var olan sürümler değişmedi.
+- Rust testleri önceki aşamalarda Alpine'de çalıştırılmıştı. Ubuntu 26.04'te de geçti (83/83).
+- Push'tan önce her job'ın komutları temiz bir kopyada, Linux container'larında (arm64) ve CI'daki dil sürümleriyle denendi; compose job'ı Mac'te. Action adımları ve x64 yalnızca GitHub'da denenebilir.
 
 ### 2.3 Web lint hataları ve Vitest kurulumu
 

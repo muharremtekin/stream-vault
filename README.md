@@ -224,6 +224,19 @@ Limitations:
 - The gateway container takes every address from Consul. Consul cannot reach a host service for its health check, so the service shows as critical there and the gateway container answers 502 or 503 for it. To send gateway traffic to a host service, run the gateway on the host too (`docker compose stop gateway`, then `./scripts/run-local.sh gateway`). It listens on `8081` and reaches the other services on `localhost`, User and Catalog on their Docker ports `5001` / `5002`. If you run one of those two on the host, set `GATEWAY_USER_SERVICE_URL=http://localhost:8080` or `GATEWAY_CATALOG_SERVICE_URL=http://localhost:5100`.
 - A host service and its container have the same id in Consul. Stop the host service before you start the container again.
 
+## Running the Tests
+
+GitHub Actions runs the tests of every service for each pull request and each push to `main` (`.github/workflows/ci.yml`). To run them on your machine:
+
+| Part | Directory | Command |
+|------|-----------|---------|
+| Go services | `gateway`, `services/<name>` | `go vet ./... && go test ./...` |
+| .NET services | `services/<name>` | `dotnet test` |
+| Encoding Service | repository root | `docker build --target test -f services/encoding-service/Dockerfile .` |
+| Web | `web` | `npm ci && npm run lint && npm test && npm run build && npx tsc --noEmit` |
+
+The Subscription Service tests need a running Docker: one of them starts a temporary PostgreSQL. The Encoding Service command skips the tests that need Redis; CI runs those too.
+
 ## API Documentation (Swagger)
 
 All .NET services expose Swagger UI in development mode:
@@ -1114,6 +1127,7 @@ Status values: `healthy` (all OK), `degraded` (at least 1 component unhealthy), 
 
 ```
 stream-vault/
+├── .github/workflows/ci.yml    # Tests for every pull request
 ├── gateway/                    # API Gateway (Go)
 │   ├── cmd/gateway/            # Entry point
 │   ├── internal/

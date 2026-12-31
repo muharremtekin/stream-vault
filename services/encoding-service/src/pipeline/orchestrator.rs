@@ -398,11 +398,13 @@ mod tests {
             store.clone(),
         );
 
-        let job = test_encoding_job();
-        let _ = orchestrator.process(job.clone()).await;
+        // Its own id: another test checks the status of the default job in the same Redis
+        let mut job = test_encoding_job();
+        job.job_id = "test-job-insert".into();
+        let _ = orchestrator.process(job).await;
 
         // Job should exist in store regardless of pipeline outcome
-        let stored_job = store.get_job("test-job-001").await;
+        let stored_job = store.get_job("test-job-insert").await;
         assert!(stored_job.is_some(), "job should be inserted into store");
         assert_eq!(stored_job.unwrap().content_id, "movie-123");
     }

@@ -1,0 +1,96 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        module:
+          - gateway
+          - services/streaming-service
+          - services/search-service
+          - services/recommendation-service
+          - services/notification-service
+    defaults:
+      run:
+        working-directory: ${{ matrix.module }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: ${{ matrix.module }}/go.mod
+          cache-dependency-path: ${{ matrix.module }}/go.sum
+      - run: go vet ./...
+      - run: go test ./...
+
+  dotnet:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [user-service, catalog-service, subscription-service]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      # The invoice test of subscription-service starts PostgreSQL with the runner's Docker
+      - run: dotnet test *.sln
+        working-directory: services/${{ matrix.service }}
+
+  rust:
+    runs-on: ubuntu-latest
+    services:
+      # For the tests marked #[ignore]
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-retries 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.93
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: services/encoding-service
+      # libprotobuf-dev holds google/protobuf/timestamp.proto
+      - run: sudo apt-get update && sudo apt-get install -y protobuf-compiler libprotobuf-dev
+      # build.rs reads proto/ inside the crate, as in the Dockerfile
+      - run: cp -r proto services/encoding-service/proto
+      - run: cargo test --locked -- --include-ignored
+        working-directory: services/encoding-service
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      # After the build, which generates the route types
+      - run: npx tsc --noEmit
+
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Fails when docker-compose.yml requires a variable that .env.example does not list
+      - run: sed -E 's/^([A-Z0-9_]+)=$/\1=ci-dummy-0123456789012345678901234567/' .env.example > ci.env
+      - run: docker compose --env-file ci.env --profile elasticsearch --profile observability config --quiet
