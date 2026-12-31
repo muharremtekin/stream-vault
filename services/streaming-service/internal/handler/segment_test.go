@@ -43,6 +43,9 @@ func TestServeSegment_Success_StreamsContent(t *testing.T) {
 	if ct := rr.Header().Get("Content-Type"); ct != "video/mp2t" {
 		t.Errorf("expected Content-Type video/mp2t, got %s", ct)
 	}
+	if cc := rr.Header().Get("Cache-Control"); cc != "no-cache" {
+		t.Errorf("expected Cache-Control no-cache, got %s", cc)
+	}
 	if body := rr.Body.String(); body != segmentData {
 		t.Errorf("expected body %q, got %q", segmentData, body)
 	}
