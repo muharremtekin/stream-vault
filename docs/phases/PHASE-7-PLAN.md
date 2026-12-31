@@ -46,7 +46,7 @@ G'ye kadar CI yok. Her PR'dan önce dokunulan servisin birim testleri yerelde ç
 Davranışı değiştiren üç seçim, istenirse başlamadan değiştirilebilir:
 
 - **4.8:** İptal eden kullanıcı dönem sonuna kadar planını kullanır. API yanıtı bunu zaten vaat ediyor.
-- **4.4:** Başarısız bir yeniden encode, eski dosyalar dursa da içeriği `Error` yapar.
+- **4.4:** Başarısız bir yeniden encode yayındaki videoya dokunmaz, içerik `Ready` kalır. İlk karar içeriği `Error` yapıyordu, 31 Aralık 2026'da değişti.
 - **4.11:** gRPC silinmez. İlk gerçek kullanıcısı notification-service olur.
 
 ### 0.3 Neyin çalıştırıldığı
@@ -445,7 +445,7 @@ Bulunan ve açık kalan:
 
 - [x] Aynı içeriğe daha düşük çözünürlüklü bir video yeniden yüklenince eski kalite klasörleri MinIO'da kalıyor (`services/encoding-service/src/pipeline/uploader.rs`). Manifest klasörleri listelediği için oynatıcıya eski ve yeni video birlikte sunuluyor. Yükleme bitince eski dosyalar siliniyor. Yüklemeler sırayla yapılıyor, yoksa aynı içeriğin iki işi birbirinin dosyalarını silerdi. Tarayıcı eski parçaları 24 saat sakladığı için `segment.go` artık `Cache-Control: no-cache` gönderiyor.
 - [x] `services/streaming-service/internal/handler/info.go`: `durationSeconds` videonun süresini değil, encode'un kaç saniye sürdüğünü dönüyor. Web bu alanı göstermiyor. Değeri `encoding-service` yanlış gönderiyordu, orada düzeldi; katalogdaki süre de artık doğru. Önceden yüklenmiş videolarda eski değer, video yeniden yüklenene kadar kalır.
-- [ ] Aynı içeriğe iki video peş peşe yüklenirse son yüklenen değil, encode'u son biten kalır. Uzun ve yanlış bir filmin ardından doğru ve kısa olanı yüklenirse sonunda yanlış film yayında olur. Yeniden yüklemek düzeltir; `ENCODING_MAX_CONCURRENT_JOBS=1` önler, ama kısa video uzun filmin bitmesini bekler.
+- [x] Aynı içeriğe iki video peş peşe yüklenirse son yüklenen değil, encode'u son biten kalıyordu. Artık son yüklenen kalır: `uploader.rs` yayındaki videonun işini hatırlar, daha eski bir iş biterse dosyalara dokunmaz. O iş `cancelled` olur ve sonuç event'i göndermez. Yeni yüklemenin encode'u başarısız olursa eski video yayında kalır (4.4). Bilinen sınırlar, hepsini yeniden yüklemek düzeltir: (1) Eski iş yarıda kesilip yeniden denenirse artık yeni dosyayı indirir, o dosya bozuksa eski video geri gelmez. (2) Yeni videonun dosyaları MinIO'ya yazılırken depo kalıcı olarak erişilemez olursa eski ve yeni dosyalar karışık kalır. (3) Eski işin sonuç event'i RabbitMQ hatasıyla gecikip yenisinden sonra varırsa süre ve kalite bilgisi eski videodan kalır, oynayan video doğrudur.
 
 ### 2.1 user-service entegrasyon testlerini düzelt
 
@@ -1108,7 +1108,7 @@ func sample(t *testing.T, name string) []byte {
 
 **Sorun:** `services/catalog-service/src/CatalogService.Application/Commands/UpdateVideoStatus/UpdateVideoStatusHandler.cs:176-191` `NotUploaded → Ready` geçişini reddediyor. Ara durumları yazan kimse yok. `services/catalog-service/src/CatalogService.Infrastructure/Messaging/EncodingResultConsumer.cs:178-183` reddedilen sonucu yine de ack'liyor. `services/catalog-service/tests/CatalogService.UnitTests/Commands/UpdateVideoStatusHandlerTests.cs` filmi hep `Encoding` durumunda kurduğu için hata görünmüyor.
 
-**Karar:** Sonuç mesajları her durumdan `Ready` ve `Error`'a geçebilir. Ara durumları yayınlamak iki yeni producer ve queue'lar arası sıra sorunu getirir; gerekmiyor. Bilinen sınır: başarısız re-encode, eski dosyalar dursa da içeriği `Error` yapar ve `StreamingInfo`'yu siler (`:62`, `:138`).
+**Karar:** Sonuç mesajları her durumdan `Ready` ve `Error`'a geçebilir. Ara durumları yayınlamak iki yeni producer ve queue'lar arası sıra sorunu getirir; gerekmiyor. Başarısız re-encode, eski dosyalar dursa da içeriği `Error` yapıyor ve `StreamingInfo`'yu siliyordu. Bu sınır 31 Aralık 2026'da kalktı: içerik `Ready` ise başarısız sonuç yok sayılır.
 
 **Durum (29 Aralık 2026):** Düzeltildi ve Docker'da denendi: yüklenen video `Ready` oluyor, içeriği olmayan sonuç DLQ'ya düşüyor. Backfill script'i yazılmadı, çünkü bu makinede eski kayıt yok; eski veri taşınırsa gerekir.
 

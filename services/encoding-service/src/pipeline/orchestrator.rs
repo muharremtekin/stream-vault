@@ -60,13 +60,14 @@ impl PipelineOrchestrator {
         }
     }
 
-    /// Returns the uploaded outputs and the length of the video in seconds.
+    /// Returns the uploaded outputs and the length of the video in seconds, or None
+    /// when a newer video of the content is already online.
     #[tracing::instrument(skip_all, fields(job_id = %job.job_id))]
     async fn run_pipeline(
         &self,
         job: &EncodingJob,
         job_dir: &Path,
-    ) -> Result<(Vec<EncodingOutput>, f64)> {
+    ) -> Result<Option<(Vec<EncodingOutput>, f64)>> {
         // Step 0: Create job temp directory
         tokio::fs::create_dir_all(job_dir).await?;
 
@@ -106,13 +107,16 @@ impl PipelineOrchestrator {
         // Step 5: Upload everything to MinIO (80% → 90%)
         store::update_status(&self.store, &job.job_id, JobStatus::Processing, "uploading", 90.0).await;
         info!(job_id = %job.job_id, step = "upload", "uploading to storage");
-        let outputs = self
+        let Some(outputs) = self
             .uploader
-            .upload_all(&job.content_id, &transcode_results, &thumbnail_result)
-            .await?;
+            .upload_all(job, &transcode_results, &thumbnail_result)
+            .await?
+        else {
+            return Ok(None);
+        };
         info!(job_id = %job.job_id, output_count = outputs.len(), "upload completed");
 
-        Ok((outputs, metadata.duration_secs))
+        Ok(Some((outputs, metadata.duration_secs)))
     }
 }
 
@@ -178,7 +182,7 @@ impl JobProcessor for PipelineOrchestrator {
         let result = self.run_pipeline(&job, &active_job.dir).await;
 
         match result {
-            Ok((outputs, video_secs)) => {
+            Ok(Some((outputs, video_secs))) => {
                 let elapsed = start.elapsed();
                 metrics::ENCODING_JOBS_TOTAL.with_label_values(&["completed"]).inc();
                 metrics::ENCODING_JOB_DURATION_SECONDS.with_label_values(&["all"]).observe(elapsed.as_secs_f64());
@@ -214,6 +218,17 @@ impl JobProcessor for PipelineOrchestrator {
                     .publish_completed(encoding_result)
                     .await
                     .map_err(|e| EncodingError::Publish(e.to_string()))
+            }
+            Ok(None) => {
+                metrics::ENCODING_JOBS_TOTAL.with_label_values(&["cancelled"]).inc();
+                info!(
+                    job_id = %job.job_id,
+                    content_id = %job.content_id,
+                    "job cancelled, a newer video of the content is online"
+                );
+                // No result event: it would replace the data of the newer video
+                store::cancel_job(&self.store, &job.job_id, "replaced by a newer upload").await;
+                Ok(())
             }
             Err(e) => {
                 let elapsed = start.elapsed();
@@ -539,6 +554,39 @@ mod tests {
         let completed = publisher.completed_calls.lock().unwrap();
         assert_eq!(completed.len(), 1);
         assert_eq!(completed[0].duration_seconds, 96);
+        std::fs::remove_dir_all(&config.temp_dir).unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn process_of_an_older_job_is_cancelled_when_the_newer_video_is_online() {
+        let config = test_config_with_scripts();
+        let store = test_store().await;
+        let publisher = Arc::new(MockPublisher::new());
+        let orchestrator = PipelineOrchestrator::new(
+            &config,
+            &test_minio_config(),
+            Arc::new(StubStorageClient::Works),
+            publisher.clone(),
+            store.clone(),
+        );
+        let mut older = test_encoding_job();
+        older.job_id = "test-job-older".into();
+        let mut newer = test_encoding_job();
+        newer.job_id = "test-job-newer".into();
+        newer.created_at = older.created_at + chrono::Duration::seconds(1);
+
+        orchestrator.process(newer).await.unwrap();
+        orchestrator.process(older).await.unwrap();
+
+        // A result of the older job would replace the data of the newer video
+        let completed = publisher.completed_calls.lock().unwrap();
+        assert_eq!(completed.len(), 1);
+        assert_eq!(completed[0].job_id, "test-job-newer");
+        assert!(publisher.failed_calls.lock().unwrap().is_empty());
+        let job = store.get_job("test-job-older").await.unwrap();
+        assert_eq!(job.status, JobStatus::Cancelled);
+        assert_eq!(job.current_step, "replaced by a newer upload");
         std::fs::remove_dir_all(&config.temp_dir).unwrap();
     }
 

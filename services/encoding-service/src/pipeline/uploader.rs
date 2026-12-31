@@ -1,12 +1,13 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use chrono::{DateTime, Utc};
 use tokio::sync::Mutex;
 use tracing::info;
 
 use crate::domain::profile::{EncodingProfile, Quality};
 use crate::error::Result;
-use crate::messaging::models::EncodingOutput;
+use crate::messaging::models::{EncodingJob, EncodingOutput};
 use crate::storage::StorageClient;
 
 use super::{ThumbnailResult, TranscodeResult};
@@ -15,8 +16,12 @@ pub struct Uploader {
     storage: Arc<dyn StorageClient>,
     encoded_bucket: String,
     thumbnails_bucket: String,
-    /// Two jobs of the same content would delete each other's files.
-    upload_lock: Mutex<()>,
+    /// For each content the creation time of the job whose video is online. Locked
+    /// during an upload: two jobs of the same content would delete each other's files.
+    /// Need not survive a restart: an unfinished older job then starts again and
+    /// downloads the newest file, because every upload replaces the source file.
+    /// If that file is broken, the older video does not come online either.
+    online: Mutex<HashMap<String, DateTime<Utc>>>,
 }
 
 impl Uploader {
@@ -29,21 +34,27 @@ impl Uploader {
             storage,
             encoded_bucket,
             thumbnails_bucket,
-            upload_lock: Mutex::default(),
+            online: Mutex::default(),
         }
     }
 
     /// Upload all transcoded segments, playlists, and thumbnails to MinIO, then
     /// delete what an earlier video of the same content left behind.
-    /// Returns the list of EncodingOutput for the result message.
-    #[tracing::instrument(skip_all, fields(content_id = %content_id))]
+    /// Returns the list of EncodingOutput for the result message, or None without
+    /// touching a file when a newer video of the content is already online.
+    #[tracing::instrument(skip_all, fields(content_id = %job.content_id))]
     pub async fn upload_all(
         &self,
-        content_id: &str,
+        job: &EncodingJob,
         transcode_results: &[TranscodeResult],
         thumbnail_result: &ThumbnailResult,
-    ) -> Result<Vec<EncodingOutput>> {
-        let _uploading = self.upload_lock.lock().await;
+    ) -> Result<Option<Vec<EncodingOutput>>> {
+        let content_id = &job.content_id;
+        let mut online = self.online.lock().await;
+        if online.get(content_id).is_some_and(|newest| *newest > job.created_at) {
+            return Ok(None);
+        }
+
         let mut outputs = Vec::new();
         let mut uploaded_keys = HashSet::new();
 
@@ -118,7 +129,8 @@ impl Uploader {
 
         self.delete_old_files(content_id, &uploaded_keys).await?;
 
-        Ok(outputs)
+        online.insert(content_id.clone(), job.created_at);
+        Ok(Some(outputs))
     }
 
     /// Delete the encoded files of the content that this upload did not write.
@@ -242,8 +254,22 @@ mod tests {
         }
     }
 
+    /// A job of movie-1, the higher number is the later one.
+    fn job(number: i64) -> EncodingJob {
+        EncodingJob {
+            job_id: format!("job-{number}"),
+            content_id: "movie-1".into(),
+            source_path: "movie-1/original.mp4".into(),
+            source_bucket: "raw".into(),
+            requested_by: "admin".into(),
+            created_at: DateTime::from_timestamp(number, 0).unwrap(),
+        }
+    }
+
     /// Uploads a video with one segment in each of the given qualities.
-    async fn upload(uploader: &Uploader, dir: PathBuf, qualities: &[Quality]) {
+    /// Returns the number of uploaded qualities.
+    async fn upload(uploader: &Uploader, job: EncodingJob, qualities: &[Quality]) -> Option<usize> {
+        let dir = test_dir();
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("playlist.m3u8"), "playlist").unwrap();
         std::fs::write(dir.join("segment_000.ts"), "segment").unwrap();
@@ -262,12 +288,12 @@ mod tests {
         };
 
         let outputs = uploader
-            .upload_all("movie-1", &results, &thumbnails)
+            .upload_all(&job, &results, &thumbnails)
             .await
             .unwrap();
 
-        assert_eq!(outputs.len(), qualities.len());
         std::fs::remove_dir_all(&dir).unwrap();
+        outputs.map(|outputs| outputs.len())
     }
 
     fn test_dir() -> PathBuf {
@@ -287,7 +313,7 @@ mod tests {
         ]);
         let uploader = Uploader::new(storage.clone(), "encoded".into(), "thumbnails".into());
 
-        upload(&uploader, test_dir(), &[Quality::Q360p]).await;
+        assert_eq!(upload(&uploader, job(1), &[Quality::Q360p]).await, Some(1));
 
         assert_eq!(
             storage.keys(),
@@ -305,13 +331,52 @@ mod tests {
         let uploader = Uploader::new(storage.clone(), "encoded".into(), "thumbnails".into());
 
         tokio::join!(
-            upload(&uploader, test_dir(), &[Quality::Q360p, Quality::Q720p]),
-            upload(&uploader, test_dir(), &[Quality::Q360p]),
+            upload(&uploader, job(1), &[Quality::Q360p, Quality::Q720p]),
+            upload(&uploader, job(2), &[Quality::Q360p]),
         );
 
         assert_eq!(
             storage.keys(),
             ["movie-1/360p/playlist.m3u8", "movie-1/360p/segment_000.ts"]
         );
+    }
+
+    #[tokio::test]
+    async fn upload_all_of_an_older_video_keeps_the_newer_one() {
+        let storage = KeyStorage::new(&[]);
+        let uploader = Uploader::new(storage.clone(), "encoded".into(), "thumbnails".into());
+        let newer_video = ["movie-1/360p/playlist.m3u8", "movie-1/360p/segment_000.ts"];
+
+        assert_eq!(upload(&uploader, job(2), &[Quality::Q360p]).await, Some(1));
+        assert_eq!(upload(&uploader, job(1), &[Quality::Q720p]).await, None);
+        assert_eq!(storage.keys(), newer_video);
+
+        // The same job again, its message was delivered twice
+        assert_eq!(upload(&uploader, job(2), &[Quality::Q360p]).await, Some(1));
+
+        let mut other_content = job(1);
+        other_content.content_id = "movie-2".into();
+        assert_eq!(upload(&uploader, other_content, &[Quality::Q360p]).await, Some(1));
+    }
+
+    #[tokio::test]
+    async fn upload_all_of_an_older_video_succeeds_when_the_newer_one_failed() {
+        let storage = KeyStorage::new(&[]);
+        let uploader = Uploader::new(storage.clone(), "encoded".into(), "thumbnails".into());
+        let missing = TranscodeResult {
+            quality: Quality::Q360p,
+            playlist_path: test_dir(),
+            output_dir: test_dir(),
+            segment_count: 1,
+        };
+        let thumbnails = ThumbnailResult {
+            poster_path: test_dir(),
+            thumbnails: vec![],
+        };
+
+        let newer = uploader.upload_all(&job(2), &[missing], &thumbnails).await;
+
+        assert!(newer.is_err());
+        assert_eq!(upload(&uploader, job(1), &[Quality::Q360p]).await, Some(1));
     }
 }

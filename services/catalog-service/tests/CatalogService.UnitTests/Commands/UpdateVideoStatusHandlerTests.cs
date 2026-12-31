@@ -243,6 +243,59 @@ public class UpdateVideoStatusHandlerTests
         Assert.Null(movie.StreamingInfo);
     }
 
+    [Fact]
+    public async Task Handle_ReadyMovieEncodingFails_KeepsEarlierVideo()
+    {
+        var movie = CreateMovie(VideoStatus.Ready);
+        var streamingInfo = CreateStreamingInfo();
+        movie.StreamingInfo = streamingInfo;
+
+        _movieRepositoryMock
+            .Setup(r => r.GetByIdAsync(movie.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(movie);
+
+        var command = new UpdateVideoStatusCommand { ContentId = movie.Id, VideoStatus = VideoStatus.Error };
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        Assert.True(result);
+        Assert.Equal(VideoStatus.Ready, movie.VideoStatus);
+        Assert.Same(streamingInfo, movie.StreamingInfo);
+    }
+
+    [Fact]
+    public async Task Handle_ReadyEpisodeEncodingFails_KeepsEarlierVideo()
+    {
+        var streamingInfo = CreateStreamingInfo();
+        var episode = new Episode
+        {
+            EpisodeNumber = 2,
+            Title = "Episode 2",
+            VideoStatus = VideoStatus.Ready,
+            StreamingInfo = streamingInfo
+        };
+        var season = new Season(seasonNumber: 1, releaseYear: 2024);
+        season.AddEpisode(episode);
+        var series = new Series { Id = "507f1f77bcf86cd799439012", Title = "Test Series" };
+        series.AddSeason(season);
+
+        _seriesRepositoryMock
+            .Setup(r => r.GetByIdAsync(series.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(series);
+
+        var command = new UpdateVideoStatusCommand
+        {
+            ContentId = $"{series.Id}_s1_e2",
+            VideoStatus = VideoStatus.Error
+        };
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        Assert.True(result);
+        Assert.Equal(VideoStatus.Ready, episode.VideoStatus);
+        Assert.Same(streamingInfo, episode.StreamingInfo);
+    }
+
     [Theory]
     [InlineData(VideoStatus.NotUploaded, VideoStatus.Uploading)]
     [InlineData(VideoStatus.NotUploaded, VideoStatus.Ready)]

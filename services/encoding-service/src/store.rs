@@ -10,7 +10,7 @@ const JOB_KEY_PREFIX: &str = "enc:job:";
 const JOB_INDEX_KEY: &str = "enc:jobs";
 const CONTENT_INDEX_PREFIX: &str = "enc:content:";
 
-/// TTL for completed/failed jobs: 7 days.
+/// TTL for completed/failed/cancelled jobs: 7 days.
 const TERMINAL_JOB_TTL_SECS: i64 = 7 * 24 * 60 * 60;
 
 /// Redis-backed job store. Wraps a `ConnectionManager` for automatic
@@ -200,6 +200,32 @@ pub async fn fail_job(store: &JobStore, job_id: &str, error: &str) {
             job.status = JobStatus::Failed;
             job.current_step = "failed".to_string();
             job.error_message = Some(error.to_string());
+            job.completed_at = Some(Utc::now());
+
+            if let Ok(updated_json) = serde_json::to_string(&job) {
+                let _: Result<(), _> = conn.set_ex(&key, &updated_json, TERMINAL_JOB_TTL_SECS as u64).await;
+            }
+        }
+    }
+}
+
+/// The reason takes the place of the current step, where the admin page shows it.
+pub async fn cancel_job(store: &JobStore, job_id: &str, reason: &str) {
+    let key = format!("{}{}", JOB_KEY_PREFIX, job_id);
+    let mut conn = store.conn.clone();
+
+    let data: Option<String> = match conn.get(&key).await {
+        Ok(d) => d,
+        Err(e) => {
+            warn!(error = %e, job_id, "failed to read job for cancellation");
+            return;
+        }
+    };
+
+    if let Some(json) = data {
+        if let Ok(mut job) = serde_json::from_str::<Job>(&json) {
+            job.status = JobStatus::Cancelled;
+            job.current_step = reason.to_string();
             job.completed_at = Some(Utc::now());
 
             if let Ok(updated_json) = serde_json::to_string(&job) {
