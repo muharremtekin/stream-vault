@@ -66,8 +66,10 @@ type confirmation interface {
 // amqpChannel exists because tests cannot build an *amqp.DeferredConfirmation.
 type amqpChannel struct{ *amqp.Channel }
 
-func (c amqpChannel) publish(ctx context.Context, exchange, routingKey string, mandatory, immediate bool, msg amqp.Publishing) (confirmation, error) {
-	return c.PublishWithDeferredConfirmWithContext(ctx, exchange, routingKey, mandatory, immediate, msg)
+// publish also sends when the request is already cancelled. Its caller takes a
+// context error for "sent, but not confirmed in time".
+func (c amqpChannel) publish(_ context.Context, exchange, routingKey string, mandatory, immediate bool, msg amqp.Publishing) (confirmation, error) {
+	return c.PublishWithDeferredConfirm(exchange, routingKey, mandatory, immediate, msg)
 }
 
 type amqpPublisher struct {
