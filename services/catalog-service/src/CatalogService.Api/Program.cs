@@ -1,7 +1,6 @@
 using CatalogService.Api.Middleware;
 using CatalogService.Application.Behaviors;
 using CatalogService.Application.Commands.CreateMovie;
-using CatalogService.Application.Mappings;
 using CatalogService.Infrastructure;
 using CatalogService.Infrastructure.Seed;
 using Consul;
@@ -82,9 +81,6 @@ builder.Services.AddMediatR(cfg =>
     cfg.RegisterServicesFromAssemblyContaining<CreateMovieCommand>();
     cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
 });
-
-// AutoMapper
-builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 
 // FluentValidation
 builder.Services.AddFluentValidationAutoValidation();

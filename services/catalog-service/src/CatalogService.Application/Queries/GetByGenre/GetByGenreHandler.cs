@@ -1,6 +1,6 @@
-using AutoMapper;
 using CatalogService.Application.DTOs;
 using CatalogService.Application.Interfaces;
+using CatalogService.Application.Mappings;
 using CatalogService.Application.Queries.GetMovies;
 using CatalogService.Domain.Enums;
 using MediatR;
@@ -12,18 +12,15 @@ public class GetByGenreHandler : IRequestHandler<GetByGenreQuery, PagedResult<Co
     private readonly IMovieRepository _movieRepository;
     private readonly ISeriesRepository _seriesRepository;
     private readonly IGenreRepository _genreRepository;
-    private readonly IMapper _mapper;
 
     public GetByGenreHandler(
         IMovieRepository movieRepository,
         ISeriesRepository seriesRepository,
-        IGenreRepository genreRepository,
-        IMapper mapper)
+        IGenreRepository genreRepository)
     {
         _movieRepository = movieRepository ?? throw new ArgumentNullException(nameof(movieRepository));
         _seriesRepository = seriesRepository ?? throw new ArgumentNullException(nameof(seriesRepository));
         _genreRepository = genreRepository ?? throw new ArgumentNullException(nameof(genreRepository));
-        _mapper = mapper ?? throw new ArgumentNullException(nameof(mapper));
     }
 
     public async Task<PagedResult<ContentSummaryDto>> Handle(GetByGenreQuery request, CancellationToken cancellationToken)
@@ -48,8 +45,8 @@ public class GetByGenreHandler : IRequestHandler<GetByGenreQuery, PagedResult<Co
         );
 
         var allContent = new List<ContentSummaryDto>();
-        allContent.AddRange(_mapper.Map<List<ContentSummaryDto>>(movies));
-        allContent.AddRange(_mapper.Map<List<ContentSummaryDto>>(series));
+        allContent.AddRange(movies.Select(m => m.ToSummaryDto()));
+        allContent.AddRange(series.Select(s => s.ToSummaryDto()));
 
         var totalCount = allContent.Count;
 

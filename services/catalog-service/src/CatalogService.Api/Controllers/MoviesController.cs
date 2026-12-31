@@ -1,8 +1,8 @@
-using AutoMapper;
 using CatalogService.Api.Filters;
 using CatalogService.Application.Commands.CreateMovie;
 using CatalogService.Application.DTOs;
 using CatalogService.Application.Interfaces;
+using CatalogService.Application.Mappings;
 using CatalogService.Application.Queries.GetMovies;
 using CatalogService.Application.Queries.GetStreamingInfo;
 using CatalogService.Application.Validation;
@@ -17,13 +17,11 @@ public class MoviesController : ControllerBase
 {
     private readonly IMediator _mediator;
     private readonly IMovieRepository _movieRepository;
-    private readonly IMapper _mapper;
 
-    public MoviesController(IMediator mediator, IMovieRepository movieRepository, IMapper mapper)
+    public MoviesController(IMediator mediator, IMovieRepository movieRepository)
     {
         _mediator = mediator ?? throw new ArgumentNullException(nameof(mediator));
         _movieRepository = movieRepository ?? throw new ArgumentNullException(nameof(movieRepository));
-        _mapper = mapper ?? throw new ArgumentNullException(nameof(mapper));
     }
 
     /// <summary>
@@ -71,8 +69,7 @@ public class MoviesController : ControllerBase
         if (movie is null)
             return NotFound(new { message = $"Movie with ID '{id}' not found." });
 
-        var movieDto = _mapper.Map<MovieDto>(movie);
-        return Ok(movieDto);
+        return Ok(movie.ToDto());
     }
 
     /// <summary>

@@ -1,6 +1,6 @@
-using AutoMapper;
 using CatalogService.Application.DTOs;
 using CatalogService.Application.Interfaces;
+using CatalogService.Application.Mappings;
 using CatalogService.Application.Queries.GetByGenre;
 using CatalogService.Application.Queries.GetMovies;
 using MediatR;
@@ -16,20 +16,17 @@ public class GenresController : ControllerBase
     private readonly IGenreRepository _genreRepository;
     private readonly IMovieRepository _movieRepository;
     private readonly ISeriesRepository _seriesRepository;
-    private readonly IMapper _mapper;
 
     public GenresController(
         IMediator mediator,
         IGenreRepository genreRepository,
         IMovieRepository movieRepository,
-        ISeriesRepository seriesRepository,
-        IMapper mapper)
+        ISeriesRepository seriesRepository)
     {
         _mediator = mediator ?? throw new ArgumentNullException(nameof(mediator));
         _genreRepository = genreRepository ?? throw new ArgumentNullException(nameof(genreRepository));
         _movieRepository = movieRepository ?? throw new ArgumentNullException(nameof(movieRepository));
         _seriesRepository = seriesRepository ?? throw new ArgumentNullException(nameof(seriesRepository));
-        _mapper = mapper ?? throw new ArgumentNullException(nameof(mapper));
     }
 
     /// <summary>
@@ -47,12 +44,7 @@ public class GenresController : ControllerBase
             var movieCount = await _movieRepository.CountAsync(genre: genre.Name, cancellationToken: cancellationToken);
             var seriesCount = await _seriesRepository.CountAsync(genre: genre.Name, cancellationToken: cancellationToken);
 
-            var dto = _mapper.Map<GenreDto>(genre) with
-            {
-                ContentCount = movieCount + seriesCount
-            };
-
-            genreDtos.Add(dto);
+            genreDtos.Add(genre.ToDto(movieCount + seriesCount));
         }
 
         return Ok(genreDtos);
@@ -84,14 +76,9 @@ public class GenresController : ControllerBase
 
         var content = await _mediator.Send(query, cancellationToken);
 
-        var genreDto = _mapper.Map<GenreDto>(genre) with
-        {
-            ContentCount = content.TotalCount
-        };
-
         return Ok(new
         {
-            Genre = genreDto,
+            Genre = genre.ToDto(content.TotalCount),
             Content = content
         });
     }

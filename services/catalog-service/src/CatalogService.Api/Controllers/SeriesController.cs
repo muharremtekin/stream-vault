@@ -1,9 +1,9 @@
-using AutoMapper;
 using CatalogService.Api.Filters;
 using CatalogService.Application.Commands.AddEpisode;
 using CatalogService.Application.Commands.CreateSeries;
 using CatalogService.Application.DTOs;
 using CatalogService.Application.Interfaces;
+using CatalogService.Application.Mappings;
 using CatalogService.Application.Queries.GetContentById;
 using CatalogService.Application.Validation;
 using CatalogService.Domain.Enums;
@@ -18,13 +18,11 @@ public class SeriesController : ControllerBase
 {
     private readonly IMediator _mediator;
     private readonly ISeriesRepository _seriesRepository;
-    private readonly IMapper _mapper;
 
-    public SeriesController(IMediator mediator, ISeriesRepository seriesRepository, IMapper mapper)
+    public SeriesController(IMediator mediator, ISeriesRepository seriesRepository)
     {
         _mediator = mediator ?? throw new ArgumentNullException(nameof(mediator));
         _seriesRepository = seriesRepository ?? throw new ArgumentNullException(nameof(seriesRepository));
-        _mapper = mapper ?? throw new ArgumentNullException(nameof(mapper));
     }
 
     /// <summary>
@@ -45,7 +43,7 @@ public class SeriesController : ControllerBase
 
         var seriesList = await _seriesRepository.GetAllAsync(page, pageSize, genre, sort, year, cancellationToken);
         var totalCount = await _seriesRepository.CountAsync(genre, year, cancellationToken);
-        var seriesDtos = _mapper.Map<List<SeriesDto>>(seriesList);
+        var seriesDtos = seriesList.Select(s => s.ToDto()).ToList();
 
         var result = new
         {
@@ -80,8 +78,7 @@ public class SeriesController : ControllerBase
         if (series is null)
             return NotFound(new { message = $"Series with ID '{id}' not found." });
 
-        var seriesDto = _mapper.Map<SeriesDto>(series);
-        return Ok(seriesDto);
+        return Ok(series.ToDto());
     }
 
     /// <summary>
