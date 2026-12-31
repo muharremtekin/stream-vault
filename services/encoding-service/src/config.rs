@@ -75,7 +75,6 @@ pub struct TelemetryConfig {
     pub enabled: bool,
     pub endpoint: String,
     pub service_name: String,
-    pub insecure: bool,
 }
 
 pub fn load() -> anyhow::Result<Config> {
