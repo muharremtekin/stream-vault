@@ -27,7 +27,6 @@ lapin = "2.5"
 futures-lite = "2"
 
 # S3 / MinIO
-aws-config = { version = "1", features = ["behavior-version-latest"] }
 aws-sdk-s3 = "1"
 aws-credential-types = "1"
 aws-smithy-types = "1"
@@ -55,7 +54,7 @@ thiserror = "2"
 anyhow = "1"
 
 # Prometheus metrics
-prometheus = "0.13"
+prometheus = "0.14"
 lazy_static = "1"
 
 # Utilities

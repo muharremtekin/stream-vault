@@ -57,7 +57,7 @@ jobs:
         options: --health-cmd "redis-cli ping" --health-interval 2s --health-retries 15
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.93
+      - uses: dtolnay/rust-toolchain@1.101
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: services/encoding-service

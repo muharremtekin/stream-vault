@@ -2,7 +2,7 @@
 # ============================================================
 # Stage 1: Build the Rust binary
 # ============================================================
-FROM rust:1.93-alpine3.23 AS builder
+FROM rust:1.101-alpine3.25 AS builder
 
 RUN apk add --no-cache musl-dev protobuf-dev protoc openssl-dev openssl-libs-static
 
