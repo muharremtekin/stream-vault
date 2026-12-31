@@ -49,6 +49,12 @@ public partial class UpdateVideoStatusHandler : IRequestHandler<UpdateVideoStatu
             return false;
         }
 
+        if (KeepsEarlierVideo(movie.VideoStatus, request.VideoStatus))
+        {
+            _logger.LogInformation("The earlier video of movie {ContentId} stays online", request.ContentId);
+            return true;
+        }
+
         if (!IsValidTransition(movie.VideoStatus, request.VideoStatus))
         {
             _logger.LogWarning(
@@ -112,6 +118,14 @@ public partial class UpdateVideoStatusHandler : IRequestHandler<UpdateVideoStatu
             return false;
         }
 
+        if (KeepsEarlierVideo(episode.VideoStatus, request.VideoStatus))
+        {
+            _logger.LogInformation(
+                "The earlier video of episode S{Season}E{Episode} of series {SeriesId} stays online",
+                seasonNumber, episodeNumber, seriesId);
+            return true;
+        }
+
         if (!IsValidTransition(episode.VideoStatus, request.VideoStatus))
         {
             _logger.LogWarning(
@@ -145,6 +159,10 @@ public partial class UpdateVideoStatusHandler : IRequestHandler<UpdateVideoStatu
 
         return true;
     }
+
+    // A failed encoding does not touch the files of the video that is already online.
+    private static bool KeepsEarlierVideo(VideoStatus current, VideoStatus target) =>
+        current == VideoStatus.Ready && target == VideoStatus.Error;
 
     private static bool IsValidTransition(VideoStatus current, VideoStatus target)
     {
