@@ -52,6 +52,19 @@ func newTestPublisher(answers ...brokerAnswer) (*amqpPublisher, *fakeChannel) {
 	return &amqpPublisher{channel: ch, returns: ch.returns, confirmTimeout: 10 * time.Millisecond}, ch
 }
 
+func TestAmqpChannelPublish_WhenCancelled_StillSends(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	// Stops the send before it needs a connection
+	invalid := amqp.Publishing{Headers: amqp.Table{"x": struct{}{}}}
+
+	_, err := amqpChannel{&amqp.Channel{}}.publish(ctx, "exchange", "key", true, false, invalid)
+
+	if err == nil || errors.Is(err, context.Canceled) {
+		t.Fatalf("expected the error of the invalid header, got %v", err)
+	}
+}
+
 func TestPublishEncodingJob_WhenNacked_ReturnsError(t *testing.T) {
 	p, _ := newTestPublisher(nack)
 
