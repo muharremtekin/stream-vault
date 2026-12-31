@@ -1,4 +1,3 @@
-using AutoMapper;
 using CatalogService.Api.Controllers;
 using CatalogService.Application.Interfaces;
 using MediatR;
@@ -18,8 +17,7 @@ public class CatalogIdValidationTests
         var repository = new Mock<IMovieRepository>();
         var controller = new MoviesController(
             Mock.Of<IMediator>(),
-            repository.Object,
-            Mock.Of<IMapper>());
+            repository.Object);
 
         var result = await controller.GetMovieById(EpisodeContentId);
 
@@ -35,8 +33,7 @@ public class CatalogIdValidationTests
         var mediator = new Mock<IMediator>();
         var controller = new MoviesController(
             mediator.Object,
-            Mock.Of<IMovieRepository>(),
-            Mock.Of<IMapper>());
+            Mock.Of<IMovieRepository>());
 
         var result = await controller.GetStreamingInfo(EpisodeContentId);
 
@@ -52,8 +49,7 @@ public class CatalogIdValidationTests
         var repository = new Mock<ISeriesRepository>();
         var controller = new SeriesController(
             Mock.Of<IMediator>(),
-            repository.Object,
-            Mock.Of<IMapper>());
+            repository.Object);
 
         var result = await controller.GetSeriesById(EpisodeContentId);
 

@@ -12,7 +12,6 @@ using UserService.Api.Grpc;
 using UserService.Api.Middleware;
 using UserService.Application.Behaviors;
 using UserService.Application.Commands.RegisterUser;
-using UserService.Application.Mappings;
 using UserService.Infrastructure;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
@@ -129,9 +128,6 @@ builder.Services.AddMediatR(cfg =>
 
 // FluentValidation
 builder.Services.AddValidatorsFromAssembly(typeof(RegisterUserValidator).Assembly);
-
-// AutoMapper
-builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 
 // Typed configuration, validated at startup
 builder.Services.AddOptions<RabbitMqOptions>()

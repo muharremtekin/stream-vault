@@ -1,4 +1,3 @@
-using AutoMapper;
 using CatalogService.Api.Controllers;
 using CatalogService.Application.Interfaces;
 using MediatR;
@@ -18,7 +17,11 @@ public class SeriesPagingTests
         int page, int pageSize, int expectedPage, int expectedPageSize)
     {
         var repository = new Mock<ISeriesRepository>();
-        var controller = new SeriesController(Mock.Of<IMediator>(), repository.Object, Mock.Of<IMapper>());
+        repository
+            .Setup(item => item.GetAllAsync(
+                It.IsAny<int>(), It.IsAny<int>(), null, null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var controller = new SeriesController(Mock.Of<IMediator>(), repository.Object);
 
         await controller.GetSeries(page, pageSize);
 

@@ -92,9 +92,6 @@ builder.Services.AddMediatR(cfg =>
 // FluentValidation
 builder.Services.AddValidatorsFromAssembly(typeof(IPlanRepository).Assembly);
 
-// AutoMapper
-builder.Services.AddAutoMapper(typeof(IPlanRepository).Assembly);
-
 // Typed configuration, validated at startup
 builder.Services.AddOptions<RabbitMqOptions>()
     .BindConfiguration(RabbitMqOptions.SectionName)

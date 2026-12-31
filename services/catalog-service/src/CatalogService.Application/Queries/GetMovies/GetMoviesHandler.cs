@@ -1,6 +1,6 @@
-using AutoMapper;
 using CatalogService.Application.DTOs;
 using CatalogService.Application.Interfaces;
+using CatalogService.Application.Mappings;
 using MediatR;
 
 namespace CatalogService.Application.Queries.GetMovies;
@@ -8,12 +8,10 @@ namespace CatalogService.Application.Queries.GetMovies;
 public class GetMoviesHandler : IRequestHandler<GetMoviesQuery, PagedResult<MovieDto>>
 {
     private readonly IMovieRepository _movieRepository;
-    private readonly IMapper _mapper;
 
-    public GetMoviesHandler(IMovieRepository movieRepository, IMapper mapper)
+    public GetMoviesHandler(IMovieRepository movieRepository)
     {
         _movieRepository = movieRepository ?? throw new ArgumentNullException(nameof(movieRepository));
-        _mapper = mapper ?? throw new ArgumentNullException(nameof(mapper));
     }
 
     public async Task<PagedResult<MovieDto>> Handle(GetMoviesQuery request, CancellationToken cancellationToken)
@@ -33,11 +31,9 @@ public class GetMoviesHandler : IRequestHandler<GetMoviesQuery, PagedResult<Movi
             cancellationToken: cancellationToken
         );
 
-        var movieDtos = _mapper.Map<List<MovieDto>>(movies);
-
         return new PagedResult<MovieDto>
         {
-            Items = movieDtos,
+            Items = movies.Select(m => m.ToDto()).ToList(),
             TotalCount = totalCount,
             Page = request.Page,
             PageSize = request.PageSize

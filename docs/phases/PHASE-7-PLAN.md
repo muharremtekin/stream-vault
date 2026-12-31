@@ -1596,15 +1596,17 @@ func (c *Conn) Channel() (*amqp.Channel, error) {
 **Kabul:** Repoda destek dışı base image kalmaz; testler geçer.
 
 **Yapılırken değişenler**
-- Seçilen sürümler: Go 1.27.5, Alpine 3.25, .NET 10.0.16, Node 24, Next.js 16.5.3. Rust 1.93 derleyicisi `alpine3.23` üzerinde kaldı, çünkü bu Rust sürümünün `alpine3.25` imajı yok; çalışan imaj 3.25.
+- Seçilen sürümler: Go 1.27.5, Alpine 3.25, .NET 10.0.16, Node 24, Next.js 16.5.3, Rust 1.101. Rust önce 1.93'te kalmıştı; güncel AWS kütüphaneleri en az 1.94.1 istediği için güvenlik güncellemesiyle yükseltildi.
 - `next` için kritik npm uyarısı kapandı. `npm audit` 23 uyarıdan 0'a indi.
 - MongoDB sürücüsü 2.x'ten 3.14.2'ye geçti (2.x'in açıkları var). Kendi trace'lerini ürettiği için `MongoActivityEventSubscriber` silindi.
 - EF Core 9 ve sonrası provider'ı ayrı bir kayıtta tutuyor; `user-service` entegrasyon testlerinin `CustomWebApplicationFactory`'si onu da siliyor. Testler `Jwt__Secret` verilince 6/7 geçiyor, kalan biri eski beklenti (2.1).
-- MediatR 12, AutoMapper 13 ve FluentAssertions 7 bilerek kaldı: güncel sürümler ticari lisanslı.
+- MediatR 12 ve FluentAssertions 7 bilerek kaldı: güncel sürümler ticari lisanslı.
+- Kütüphane açıkları ayrı PR'larla kapatıldı:
+  - Go: `govulncheck` kullanılan kodda 29 açık buluyordu, şimdi 0.
+  - Rust: `Cargo.lock`'ta 51 kayıt vardı, 4 kaldı. Üçü "bakımı bırakıldı" notu; dördüncüsü `opentelemetry_sdk`'nin kullanılmayan baggage kısmında.
+  - .NET: AutoMapper 13'ün açığı (NU1903) yalnız ticari sürümde düzeltildi, bu yüzden kütüphane kaldırıldı. `user-service` ve `subscription-service` onu zaten kullanmıyordu; `catalog-service`'te yerine `DtoMappings` geldi.
 
 **Bilinen eksikler**
-- AutoMapper 13.0.1'in yüksek önem dereceli bir açığı var (NU1903). Düzeltilmiş sürüm ticari; kütüphaneyi kaldırmak ayrı iş.
-- `govulncheck` Go servislerinde hâlâ kullanılan kodda uyarı veriyor (otel, grpc, x/net, amqp091, pgx, mongo-driver). Güncellemeler ayrı PR olmalı.
 - `httputil.ReverseProxy.Director` Go 1.26'dan beri önerilmiyor. İstemci `Connection: X-User-Id` gönderirse gateway'in eklediği kimlik header'ı düşüyor. Çalışan sistemde denendi: servisler bu isteği 400 veya 401 ile reddediyor, yani güvenlik açığı değil. `Rewrite`'a geçmek uyarıyı giderir; header sorunu için `X-User-Id` ve `X-User-Role` orada `pr.In`'den yeniden yazılmalı.
 - Compose'daki altyapı imajları (Consul 1.17, RabbitMQ 3.13, Promtail, Elasticsearch 8.12) eski; bu görevin dışında.
 
