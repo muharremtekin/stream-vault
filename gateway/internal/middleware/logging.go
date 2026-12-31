@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -80,6 +81,12 @@ func Logging() func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
 			rec := newResponseRecorder(w)
+			span := trace.SpanFromContext(r.Context())
+			query := redactSensitiveQuery(r.URL.RawQuery)
+			if query != "" {
+				// otelhttp has recorded the query with the access token of a WebSocket
+				span.SetAttributes(attribute.String("url.query", query))
+			}
 
 			next.ServeHTTP(rec, r)
 
@@ -95,7 +102,6 @@ func Logging() func(http.Handler) http.Handler {
 			// Extract trace_id and span_id from OTel span context.
 			traceID := ""
 			spanID := ""
-			span := trace.SpanFromContext(r.Context())
 			if span.SpanContext().HasTraceID() {
 				traceID = span.SpanContext().TraceID().String()
 			}
@@ -106,7 +112,7 @@ func Logging() func(http.Handler) http.Handler {
 			event.
 				Str("method", r.Method).
 				Str("path", r.URL.Path).
-				Str("query", redactSensitiveQuery(r.URL.RawQuery)).
+				Str("query", query).
 				Int("status", rec.statusCode).
 				Dur("latency", duration).
 				Int("response_bytes", rec.bytesWritten).
