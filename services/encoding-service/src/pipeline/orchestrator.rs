@@ -11,7 +11,7 @@ use crate::domain::job::{Job, JobOutput};
 use crate::domain::status::JobStatus;
 use crate::error::{EncodingError, Result};
 use crate::messaging::consumer::JobProcessor;
-use crate::messaging::models::{EncodingJob, EncodingResult};
+use crate::messaging::models::{EncodingJob, EncodingOutput, EncodingResult};
 use crate::messaging::publisher::ResultPublisher;
 use crate::metrics;
 use crate::storage::StorageClient;
@@ -60,12 +60,13 @@ impl PipelineOrchestrator {
         }
     }
 
+    /// Returns the uploaded outputs and the length of the video in seconds.
     #[tracing::instrument(skip_all, fields(job_id = %job.job_id))]
     async fn run_pipeline(
         &self,
         job: &EncodingJob,
         job_dir: &Path,
-    ) -> Result<Vec<crate::messaging::models::EncodingOutput>> {
+    ) -> Result<(Vec<EncodingOutput>, f64)> {
         // Step 0: Create job temp directory
         tokio::fs::create_dir_all(job_dir).await?;
 
@@ -111,7 +112,7 @@ impl PipelineOrchestrator {
             .await?;
         info!(job_id = %job.job_id, output_count = outputs.len(), "upload completed");
 
-        Ok(outputs)
+        Ok((outputs, metadata.duration_secs))
     }
 }
 
@@ -177,7 +178,7 @@ impl JobProcessor for PipelineOrchestrator {
         let result = self.run_pipeline(&job, &active_job.dir).await;
 
         match result {
-            Ok(outputs) => {
+            Ok((outputs, video_secs)) => {
                 let elapsed = start.elapsed();
                 metrics::ENCODING_JOBS_TOTAL.with_label_values(&["completed"]).inc();
                 metrics::ENCODING_JOB_DURATION_SECONDS.with_label_values(&["all"]).observe(elapsed.as_secs_f64());
@@ -203,7 +204,7 @@ impl JobProcessor for PipelineOrchestrator {
                     content_id: job.content_id.clone(),
                     status: "completed".into(),
                     outputs,
-                    duration_seconds: elapsed.as_secs() as i64,
+                    duration_seconds: video_secs.round() as i64,
                     error_message: None,
                     completed_at: chrono::Utc::now().to_rfc3339(),
                     requested_by: job.requested_by.clone(),
@@ -500,8 +501,8 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn process_when_publish_fails_returns_publish_error_and_deletes_job_dir() {
+    /// Scripts stand in for ffmpeg and ffprobe: every video is 360p and 95.6 seconds long.
+    fn test_config_with_scripts() -> EncodingConfig {
         let mut config = test_encoding_config();
         let temp_dir = PathBuf::from(&config.temp_dir);
         std::fs::create_dir_all(&temp_dir).unwrap();
@@ -509,7 +510,7 @@ mod tests {
         let ffprobe = temp_dir.join("ffprobe");
         write_script(
             &ffprobe,
-            r#"echo '{"streams":[{"codec_type":"video","width":640,"height":360,"duration":"1"}]}'"#,
+            r#"echo '{"streams":[{"codec_type":"video","width":640,"height":360,"duration":"95.6"}]}'"#,
         );
         config.ffprobe_path = ffprobe.to_string_lossy().into_owned();
         let ffmpeg = temp_dir.join("ffmpeg");
@@ -518,7 +519,33 @@ mod tests {
             r#"for output; do :; done; touch "$output" "${output%/*}/segment_000.ts""#,
         );
         config.ffmpeg_path = ffmpeg.to_string_lossy().into_owned();
+        config
+    }
 
+    #[tokio::test]
+    async fn process_publishes_the_length_of_the_video() {
+        let config = test_config_with_scripts();
+        let publisher = Arc::new(MockPublisher::new());
+        let orchestrator = PipelineOrchestrator::new(
+            &config,
+            &test_minio_config(),
+            Arc::new(StubStorageClient::Works),
+            publisher.clone(),
+            store::unread_store().await,
+        );
+
+        orchestrator.process(test_encoding_job()).await.unwrap();
+
+        let completed = publisher.completed_calls.lock().unwrap();
+        assert_eq!(completed.len(), 1);
+        assert_eq!(completed[0].duration_seconds, 96);
+        std::fs::remove_dir_all(&config.temp_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn process_when_publish_fails_returns_publish_error_and_deletes_job_dir() {
+        let config = test_config_with_scripts();
+        let temp_dir = PathBuf::from(&config.temp_dir);
         let orchestrator = PipelineOrchestrator::new(
             &config,
             &test_minio_config(),
