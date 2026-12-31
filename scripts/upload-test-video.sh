@@ -187,8 +187,11 @@ if [ -n "$JOB_ID" ]; then
       ENCODING_OK=true
       break
     elif [ "$JOB_STATUS" = "failed" ]; then
-      ERROR_MSG=$(echo "$JOB_RESP" | jq -r '.error_message // "unknown"' 2>/dev/null)
+      ERROR_MSG=$(echo "$JOB_RESP" | jq -r '.errorMessage // "unknown"' 2>/dev/null)
       fail "Encoding job failed: ${ERROR_MSG}"
+      break
+    elif [ "$JOB_STATUS" = "cancelled" ]; then
+      fail "Encoding job cancelled: $(echo "$JOB_RESP" | jq -r '.currentStep' 2>/dev/null)"
       break
     fi
 
