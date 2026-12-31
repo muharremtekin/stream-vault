@@ -1,5 +1,6 @@
 use async_trait::async_trait;
 use aws_credential_types::Credentials;
+use aws_sdk_s3::config::retry::RetryConfig;
 use aws_sdk_s3::config::{BehaviorVersion, Region};
 use aws_sdk_s3::Client;
 use aws_smithy_types::byte_stream::ByteStream;
@@ -39,6 +40,9 @@ impl MinIOClient {
             .credentials_provider(credentials)
             .force_path_style(true)
             .behavior_version(BehaviorVersion::latest())
+            // The SDK waits 50 ms, 100 ms, 200 ms... between attempts. Its default of 3 attempts
+            // gives up at once, and then the whole video is encoded again. 7 attempts wait up to 3 s.
+            .retry_config(RetryConfig::standard().with_max_attempts(7))
             .build();
 
         let client = Client::from_conf(s3_config);
@@ -210,5 +214,53 @@ impl StorageClient for StubStorageClient {
     }
     async fn health_check(&self, _: &str) -> Result<()> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::StatusCode;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::Arc;
+
+    #[tokio::test]
+    async fn upload_survives_a_short_minio_outage() {
+        // Answers 503 five times, then accepts the file
+        let requests = Arc::new(AtomicU32::new(0));
+        let seen = requests.clone();
+        let app = axum::Router::new().fallback(move || {
+            let earlier = seen.fetch_add(1, Ordering::SeqCst);
+            async move {
+                if earlier < 5 {
+                    StatusCode::SERVICE_UNAVAILABLE
+                } else {
+                    StatusCode::OK
+                }
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = listener.local_addr().unwrap().to_string();
+        tokio::spawn(async move { axum::serve(listener, app).await });
+
+        let client = MinIOClient::new(&MinIOConfig {
+            endpoint,
+            access_key: "test".into(),
+            secret_key: "test".into(),
+            use_ssl: false,
+            raw_bucket: "raw".into(),
+            encoded_bucket: "encoded".into(),
+            thumbnails_bucket: "thumbnails".into(),
+            region: "us-east-1".into(),
+        })
+        .await
+        .unwrap();
+
+        let result = client
+            .upload_bytes("encoded", "id/360p/segment.ts", Bytes::from_static(b"video"), "video/mp2t")
+            .await;
+
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(requests.load(Ordering::SeqCst), 6);
     }
 }
