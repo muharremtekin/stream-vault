@@ -849,8 +849,8 @@ Bilinen sınırlar:
 - [x] Seed hesabıyla giriş yapan script'lerden şifreyi kaldır, `SEED_DEMO_PASSWORD` env'den (yoksa `.env`'den) okunsun: `scripts/seed-catalog.sh:9`, `scripts/upload-test-video.sh:15`, `scripts/generate-interactions.sh:18`, `scripts/test-streaming.sh:13`, `scripts/test-search.sh:13`.
 - [x] `scripts/test-e2e.sh:13` ve `scripts/test-subscription.sh:13` yalnızca yeni hesap açıyor. Kendi test şifrelerini kullanabilirler.
 - [x] `scripts/run-local.sh` (1.9) user-service'e `Seed__*` değerlerini versin, README'ye yaz.
-- [ ] Yerel `.env`'e `SEED_DEMO_PASSWORD` ekle: en az 8 karakter, büyük harf, küçük harf ve rakam. `$`, `"` ve `\` kullanma. Boşsa compose başlamaz.
-- [ ] Mevcut volume'daki kullanıcılar eski şifreyle kalır. Değiştirmek için seed kullanıcılarını silip servisi yeniden başlat.
+- [x] Yerel `.env`'e `SEED_DEMO_PASSWORD` ekle: en az 8 karakter, büyük harf, küçük harf ve rakam. `$`, `"` ve `\` kullanma. Boşsa compose başlamaz.
+- [x] Mevcut volume'daki kullanıcılar eski şifreyle kalır. Değiştirmek için seed kullanıcılarını silip servisi yeniden başlat. Bu Mac'te gerekmedi: beş seed hesabı da `.env`'deki şifreyle giriş yapıyor.
 
 **Test:** `services/user-service/tests/UserService.UnitTests/Persistence/DbSeederTests.cs` (yeni): `SeedAsync_WithConfiguredPassword_HashesThatPassword`, `SeedAsync_WhenDisabled_CreatesNoUsers`. Integration test bunu göremez, `Testing` ortamında seeder hiç çağrılmıyor (`services/user-service/src/UserService.Api/Program.cs:181`).
 
@@ -1093,10 +1093,10 @@ func sample(t *testing.T, name string) []byte {
 **Sorun:** Bugüne kadarki catalog event'leri DLQ'da ve eski formatta. `scripts/seed-search-index.sh` yalnız Elasticsearch'ü doldurur, recommendation `content_features` boş kalır.
 
 **Yapılacaklar**
-- [ ] Search için `scripts/seed-search-index.sh` çalıştır. Script `_bulk index` kullandığı için `view_count` sıfırlanır (`:36`, `:51`); bunu script başına yorum olarak yaz.
+- [x] Search için `scripts/seed-search-index.sh` çalıştır. Script `_bulk index` kullandığı için `view_count` sıfırlanır (`:36`, `:51`); bunu script başına yorum olarak yaz. Yorum yazıldı. Script bu Mac'te çalıştırılmadı, çünkü gerekmiyor (31 Aralık 2026): katalogdaki 45 içeriğin hepsi arama indeksinde ve `content_features` tablosunda var. Çalıştırmak yalnızca izlenme sayılarını sıfırlardı.
 - [x] `seed-search-index.sh:56-57`: series API'si `totalSeasons`/`totalEpisodes` döner, `seasonCount`/`episodeCount` değil. Düzelt.
 - [x] `scripts/republish-catalog.sh` (yeni): catalog API'den film ve dizileri sayfalayarak okur, `catalog.content.created` envelope'u üretir. RabbitMQ management API ile default exchange üzerinden yalnız `recommendation.catalog` queue'suna yayınlar (notification spam olmasın).
-- [ ] `streamvault.dead-letters`: `x-death` header'ından kaynağı kontrol et. Catalog kaynaklı mesajları replay etme, purge et. Başka kaynaklı mesaj varsa önce incele.
+- [x] `streamvault.dead-letters`: `x-death` header'ından kaynağı kontrol et. Catalog kaynaklı mesajları replay etme, purge et. Başka kaynaklı mesaj varsa önce incele. Bu Mac'te kuyruk boş (31 Aralık 2026), silinecek mesaj yok.
 
 **Test:** `sh scripts/republish-catalog.sh`, ardından her catalog içeriğinin `content_features` satırı olmalı.
 
@@ -1116,7 +1116,7 @@ func sample(t *testing.T, name string) []byte {
 - [x] `IsValidTransition`: `(_, Ready) => true`, `(_, Error) => true`. Redelivery ve re-encode böylece idempotent olur. Diğer geçişler kalır.
 - [x] `EncodingResultConsumer.cs:115`: `HandleMessageAsync` `Task<bool>` döner (`:178` sonucu veya bilinmeyen status `false`). `false` ise `:94`'teki ack yerine `BasicNack(requeue: false)`; mesaj DLQ'ya gider. Mevcut `EncodingResultConsumerTests` derlenmeye devam eder.
 - [x] `services/catalog-service/tests/CatalogService.UnitTests/Commands/UpdateVideoStatusHandlerTests.cs:109-130` ve `:222-226`: `NotUploaded/Uploading/Queued → Ready` artık geçerli beklenir.
-- [ ] `scripts/backfill-video-status.sh` (yeni): Redis (db 0) `stream-info:*` değerlerini management API ile yalnız `encoding.results.catalog` queue'suna yayınlar. Reddedilen eski sonuçlar ack'lendiği için DLQ'da yoktur. Redis'ten silinmiş kayıtlar yeniden encode gerektirir. Script'i 5.5'ten önce çalıştır; o görev Redis verisini sıfırlar.
+- [x] `scripts/backfill-video-status.sh` (yeni): Redis (db 0) `stream-info:*` değerlerini management API ile yalnız `encoding.results.catalog` queue'suna yayınlar. Reddedilen eski sonuçlar ack'lendiği için DLQ'da yoktur. Redis'ten silinmiş kayıtlar yeniden encode gerektirir. Script'i 5.5'ten önce çalıştır; o görev Redis verisini sıfırlar. Yazılmadı, gerekmedi (31 Aralık 2026): Redis'te kaydı olan 10 videonun 10'u da katalogda `Ready`.
 
 **Test:** `Handle_NotUploadedToReady_SavesStreamingInfo`, `Handle_ReadyToReady_ReturnsTrue`, `HandleMessage_ContentNotFound_ReturnsFalse`.
 
